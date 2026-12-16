@@ -76,6 +76,11 @@ class RaritanDataUpdateCoordinator(DataUpdateCoordinator[CoordinatorPayload]):
         # streak, or None while the PDU is reachable. Drives the
         # "extended unreachable" repair once the streak crosses the threshold.
         self._unreachable_since: float | None = None
+        # True until the first successful tick of this coordinator. That tick
+        # clears the repair even without a streak of its own: a previous
+        # coordinator (before a reload) can leave one behind, for instance
+        # when a poll still in flight fails after the fix flow removed it.
+        self._issue_may_be_stale = True
         # Hot-pluggable env peripherals are re-scanned every N ticks so newly
         # attached SmartSensors surface (and removed ones disappear) without a
         # full entry reload. Keeps the cost off the hot path: one extra
@@ -255,9 +260,10 @@ class RaritanDataUpdateCoordinator(DataUpdateCoordinator[CoordinatorPayload]):
 
     def _note_reachable(self) -> None:
         """Clear an active unreachable streak after a successful tick."""
-        if self._unreachable_since is None:
+        if self._unreachable_since is None and not self._issue_may_be_stale:
             return
         self._unreachable_since = None
+        self._issue_may_be_stale = False
         clear_unreachable_issue(self.hass, entry_id=self._entry_id)
 
     def _fire_outlet_state_change_events(self, outlets: list[OutletReading]) -> None:

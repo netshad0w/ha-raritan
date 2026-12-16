@@ -27,6 +27,7 @@ from custom_components.raritan.models import (
     CoordinatorPayload,
     InletReading,
 )
+from custom_components.raritan.repairs import create_unreachable_issue
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -781,6 +782,32 @@ async def test_unreachable_cleared_on_recovery(
     await coord._async_update_data()
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
     assert coord._unreachable_since is None
+
+
+async def test_first_success_clears_issue_left_by_previous_coordinator(
+    hass: HomeAssistant, capability: CapabilityMatrix, fake_payload: CoordinatorPayload
+) -> None:
+    """After a reload the new coordinator has no streak of its own, yet its
+    first successful tick still clears an issue the old one left behind."""
+    create_unreachable_issue(hass, entry_id="ENTRY1", host="10.0.0.1", minutes=40)
+    api = MagicMock()
+    api.host = "10.0.0.99"
+    api.fetch_telemetry.return_value = fake_payload
+    coord = RaritanDataUpdateCoordinator(
+        hass=hass,
+        config_entry=MockConfigEntry(domain=DOMAIN, entry_id="ENTRY1"),
+        api=api,
+        capabilities=capability,
+        scan_interval=5,
+    )
+    await coord._async_update_data()
+    issue_id = f"{ISSUE_UNREACHABLE_EXTENDED}_ENTRY1"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+
+    # Later successful ticks skip the registry entirely.
+    create_unreachable_issue(hass, entry_id="ENTRY1", host="10.0.0.1", minutes=40)
+    await coord._async_update_data()
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
 
 
 # ---------------------------------------------------------------------------

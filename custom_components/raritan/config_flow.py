@@ -21,6 +21,7 @@ from homeassistant.helpers import device_registry as dr
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from homeassistant.core import HomeAssistant
     from homeassistant.helpers.service_info.dhcp import DhcpServiceInfo
 
 from .api import (
@@ -106,6 +107,46 @@ def _resolve_ca_bundle(ca_bundle: str) -> str | None:
     if not os.path.isfile(resolved):
         return None
     return resolved
+
+
+async def async_validate_connection(
+    hass: HomeAssistant, user_input: Mapping[str, Any]
+) -> tuple[dict[str, Any], str | None, str | None]:
+    """Normalise connection settings and probe the PDU with them.
+
+    Returns ``(data, serial, error)``: ``data`` is the input with the host
+    trimmed and the CA bundle replaced by its validated realpath, ``serial``
+    is what the PDU reported, and ``error`` is a translation key for the
+    form's base error (``None`` on success, in which case ``serial`` is set).
+    """
+    # Trim the host before validating/storing: the value is string-formatted
+    # into a URL, so surrounding whitespace would produce a malformed one.
+    data = {**user_input, CONF_HOST: user_input[CONF_HOST].strip()}
+    if not _is_valid_host(data[CONF_HOST]):
+        return data, None, "invalid_host"
+    if ca_bundle := data.get(CONF_CA_BUNDLE):
+        resolved = await hass.async_add_executor_job(_resolve_ca_bundle, ca_bundle)
+        if resolved is None:
+            return data, None, "ca_bundle_not_found"
+        data[CONF_CA_BUNDLE] = resolved
+    api = RaritanAPI(
+        host=data[CONF_HOST],
+        username=data[CONF_USERNAME],
+        password=data[CONF_PASSWORD],
+        verify_tls=data[CONF_VERIFY_TLS],
+        ca_bundle=data.get(CONF_CA_BUNDLE),
+    )
+    try:
+        serial, _model = await hass.async_add_executor_job(api.probe_identity)
+    except RaritanAuthError:
+        return data, None, "invalid_auth"
+    except RaritanTLSError:
+        return data, None, "tls_failed"
+    except RaritanConnectionError:
+        return data, None, "cannot_connect"
+    except RaritanAPIError:
+        return data, None, "unknown"
+    return data, serial, None
 
 
 USER_SCHEMA = vol.Schema(
@@ -303,41 +344,15 @@ class RaritanPduConfigFlow(ConfigFlow, domain=DOMAIN):
         errors: dict[str, str] = {}
         entry = self._get_reconfigure_entry()
         if user_input is not None:
-            # Trim the host before validating/storing (see async_step_user): the
-            # value is string-formatted into a URL, so surrounding whitespace
-            # would produce a malformed one.
-            user_input = {**user_input, CONF_HOST: user_input[CONF_HOST].strip()}
-            ca_ok, resolved_ca = await self._resolve_ca_bundle(user_input.get(CONF_CA_BUNDLE))
-            if not _is_valid_host(user_input[CONF_HOST]):
-                errors["base"] = "invalid_host"
-            elif not ca_ok:
-                errors["base"] = "ca_bundle_not_found"
+            data, serial, error = await async_validate_connection(self.hass, user_input)
+            if error is not None:
+                errors["base"] = error
             else:
-                if resolved_ca is not None:
-                    user_input = {**user_input, CONF_CA_BUNDLE: resolved_ca}
-                api = RaritanAPI(
-                    host=user_input[CONF_HOST],
-                    username=user_input[CONF_USERNAME],
-                    password=user_input[CONF_PASSWORD],
-                    verify_tls=user_input[CONF_VERIFY_TLS],
-                    ca_bundle=user_input.get(CONF_CA_BUNDLE),
-                )
-                try:
-                    serial, _model = await self.hass.async_add_executor_job(api.probe_identity)
-                except RaritanAuthError:
-                    errors["base"] = "invalid_auth"
-                except RaritanTLSError:
-                    errors["base"] = "tls_failed"
-                except RaritanConnectionError:
-                    errors["base"] = "cannot_connect"
-                except RaritanAPIError:
-                    errors["base"] = "unknown"
-                else:
-                    # Refuse to repoint an entry at a different physical PDU; that
-                    # would orphan all the entities keyed on the original serial.
-                    if serial != entry.unique_id:
-                        return self.async_abort(reason="reconfigure_serial_mismatch")
-                    return self.async_update_reload_and_abort(entry, data=user_input)
+                # Refuse to repoint an entry at a different physical PDU; that
+                # would orphan all the entities keyed on the original serial.
+                if serial != entry.unique_id:
+                    return self.async_abort(reason="reconfigure_serial_mismatch")
+                return self.async_update_reload_and_abort(entry, data=data)
 
         schema = vol.Schema(
             {

@@ -70,7 +70,31 @@
     },
     "pdu_unreachable_extended": {
       "title": "Raritan PDU unreachable for {minutes} minutes",
-      "description": "The PDU at {host} has been unreachable for {minutes} minutes. Check network, power, and credentials."
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "PDU at {host} unreachable",
+            "description": "The PDU at {host} has not answered for a while. If its address changed, enter the new one below; the stored credentials are kept. Otherwise, check the network and the PDU's power.",
+            "data": {
+              "host": "Host or IP",
+              "verify_tls": "Verify TLS certificate",
+              "ca_bundle": "Custom CA bundle path (optional)"
+            }
+          }
+        },
+        "error": {
+          "invalid_auth": "Invalid username or password",
+          "cannot_connect": "Cannot reach the PDU",
+          "tls_failed": "TLS certificate verification failed",
+          "ca_bundle_not_found": "The CA bundle path does not point to a readable .pem, .crt, or .cer file",
+          "invalid_host": "The host is not a valid hostname or IP address",
+          "unknown": "Unknown error"
+        },
+        "abort": {
+          "entry_removed": "This PDU is no longer configured.",
+          "serial_mismatch": "The PDU at this address has a different serial than the one originally configured. Aborted to prevent silent device swap."
+        }
+      }
     }
   },
   "entity": {

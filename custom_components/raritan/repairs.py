@@ -9,11 +9,18 @@ redacts.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+import voluptuous as vol
+from homeassistant.components.repairs import RepairsFlow
+from homeassistant.const import CONF_HOST
 from homeassistant.helpers import issue_registry as ir
 
+from .config_flow import async_validate_connection
 from .const import (
+    CONF_CA_BUNDLE,
+    CONF_VERIFY_TLS,
+    DEFAULT_VERIFY_TLS,
     DOMAIN,
     ISSUE_FIRMWARE_TOO_OLD,
     ISSUE_TLS_DISABLED,
@@ -21,7 +28,9 @@ from .const import (
 )
 
 if TYPE_CHECKING:
+    from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
+    from homeassistant.data_entry_flow import FlowResult
 
 
 def create_tls_disabled_issue(hass: HomeAssistant, *, entry_id: str, host: str) -> None:
@@ -73,12 +82,13 @@ def create_unreachable_issue(
         hass,
         DOMAIN,
         f"{ISSUE_UNREACHABLE_EXTENDED}_{entry_id}",
-        is_fixable=False,
+        # Fixable: the fix flow lets the user point the entry at a new
+        # address (the usual cause after a DHCP lease change or re-IP).
+        is_fixable=True,
         severity=ir.IssueSeverity.WARNING,
         translation_key=ISSUE_UNREACHABLE_EXTENDED,
         # Serial intentionally omitted; see create_tls_disabled_issue.
         translation_placeholders={"host": host, "minutes": str(minutes)},
-        learn_more_url="https://github.com/netshad0w/ha-raritan#troubleshooting",
     )
 
 
@@ -99,3 +109,71 @@ def cleanup_legacy_serial_keyed_issues(hass: HomeAssistant, *, serial: str) -> N
         legacy_id = f"{prefix}_{serial}"
         if registry.async_get_issue(DOMAIN, legacy_id) is not None:
             ir.async_delete_issue(hass, DOMAIN, legacy_id)
+
+
+_NETWORK_FIELDS = (CONF_HOST, CONF_VERIFY_TLS, CONF_CA_BUNDLE)
+
+
+class UnreachableRepairFlow(RepairsFlow):
+    """Edit the network settings of an entry whose PDU stopped answering.
+
+    Only the address and TLS settings are asked for; the stored credentials
+    are reused. The new settings are probed first, and the PDU behind them
+    must report the serial the entry was created with.
+    """
+
+    def __init__(self, entry_id: str) -> None:
+        self._entry_id = entry_id
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        entry: ConfigEntry | None = self.hass.config_entries.async_get_entry(self._entry_id)
+        if entry is None:
+            return self.async_abort(reason="entry_removed")
+
+        errors: dict[str, str] = {}
+        # The repairs flow manager opens this step with ``{"issue_id": ...}``
+        # as user_input, so only a submission carrying the host counts as
+        # the form being sent, and only the form's own fields are kept.
+        if user_input is not None and CONF_HOST in user_input:
+            submitted = {k: v for k, v in user_input.items() if k in _NETWORK_FIELDS and v != ""}
+            merged = {k: v for k, v in entry.data.items() if k != CONF_CA_BUNDLE} | submitted
+            data, serial, error = await async_validate_connection(self.hass, merged)
+            if error is not None:
+                errors["base"] = error
+            elif serial != entry.unique_id:
+                return self.async_abort(reason="serial_mismatch")
+            else:
+                self.hass.config_entries.async_update_entry(entry, data=data)
+                self.hass.config_entries.async_schedule_reload(entry.entry_id)
+                # The repairs flow manager deletes the issue on create_entry.
+                return self.async_create_entry(data={})
+
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_HOST, default=entry.data[CONF_HOST]): str,
+                vol.Required(
+                    CONF_VERIFY_TLS, default=entry.data.get(CONF_VERIFY_TLS, DEFAULT_VERIFY_TLS)
+                ): bool,
+                vol.Optional(
+                    CONF_CA_BUNDLE,
+                    description={"suggested_value": entry.data.get(CONF_CA_BUNDLE)},
+                ): str,
+            }
+        )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=schema,
+            errors=errors,
+            description_placeholders={"host": entry.data[CONF_HOST]},
+        )
+
+
+async def async_create_fix_flow(
+    hass: HomeAssistant, issue_id: str, data: dict[str, str | int | float | None] | None
+) -> RepairsFlow:
+    """Return the fix flow for a fixable issue of this integration.
+
+    The only fixable issue is the extended-unreachable one, whose id ends
+    with the entry_id.
+    """
+    return UnreachableRepairFlow(issue_id.removeprefix(f"{ISSUE_UNREACHABLE_EXTENDED}_"))

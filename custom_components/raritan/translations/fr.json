@@ -70,7 +70,31 @@
     },
     "pdu_unreachable_extended": {
       "title": "PDU Raritan injoignable depuis {minutes} minutes",
-      "description": "Le PDU à {host} est injoignable depuis {minutes} minutes. Vérifiez le réseau, l'alimentation et les identifiants."
+      "fix_flow": {
+        "step": {
+          "init": {
+            "title": "PDU à {host} injoignable",
+            "description": "Le PDU à {host} ne répond plus depuis un moment. Si son adresse a changé, saisissez la nouvelle ci-dessous ; les identifiants enregistrés sont conservés. Sinon, vérifiez le réseau et l'alimentation du PDU.",
+            "data": {
+              "host": "Hôte ou IP",
+              "verify_tls": "Vérifier le certificat TLS",
+              "ca_bundle": "Chemin d'un CA bundle personnalisé (optionnel)"
+            }
+          }
+        },
+        "error": {
+          "invalid_auth": "Identifiants invalides",
+          "cannot_connect": "Impossible de joindre le PDU",
+          "tls_failed": "Échec de la vérification du certificat TLS",
+          "ca_bundle_not_found": "Le chemin du CA bundle ne pointe pas vers un fichier .pem, .crt ou .cer lisible",
+          "invalid_host": "L'hôte n'est pas un nom d'hôte ou une adresse IP valide",
+          "unknown": "Erreur inconnue"
+        },
+        "abort": {
+          "entry_removed": "Ce PDU n'est plus configuré.",
+          "serial_mismatch": "Le PDU à cette adresse a un numéro de série différent de celui initialement configuré. Abandon pour éviter une substitution silencieuse de matériel."
+        }
+      }
     }
   },
   "entity": {
