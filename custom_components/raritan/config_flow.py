@@ -7,7 +7,7 @@ import os
 import re
 from typing import TYPE_CHECKING, Any
 
-import voluptuous as vol
+import probatio
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import (
     CONF_HOST,
@@ -149,13 +149,13 @@ async def async_validate_connection(
     return data, serial, None
 
 
-USER_SCHEMA = vol.Schema(
+USER_SCHEMA = probatio.Schema(
     {
-        vol.Required(CONF_HOST): str,
-        vol.Required(CONF_USERNAME): str,
-        vol.Required(CONF_PASSWORD): str,
-        vol.Required(CONF_VERIFY_TLS, default=DEFAULT_VERIFY_TLS): bool,
-        vol.Optional(CONF_CA_BUNDLE): str,
+        probatio.Required(CONF_HOST): str,
+        probatio.Required(CONF_USERNAME): str,
+        probatio.Required(CONF_PASSWORD): str,
+        probatio.Required(CONF_VERIFY_TLS, default=DEFAULT_VERIFY_TLS): bool,
+        probatio.Optional(CONF_CA_BUNDLE): str,
     }
 )
 
@@ -257,13 +257,13 @@ class RaritanPduConfigFlow(ConfigFlow, domain=DOMAIN):
                         data=user_input,
                     )
         if self._discovered_host is not None:
-            data_schema = vol.Schema(
+            data_schema = probatio.Schema(
                 {
-                    vol.Required(CONF_HOST, default=self._discovered_host): str,
-                    vol.Required(CONF_USERNAME): str,
-                    vol.Required(CONF_PASSWORD): str,
-                    vol.Required(CONF_VERIFY_TLS, default=DEFAULT_VERIFY_TLS): bool,
-                    vol.Optional(CONF_CA_BUNDLE): str,
+                    probatio.Required(CONF_HOST, default=self._discovered_host): str,
+                    probatio.Required(CONF_USERNAME): str,
+                    probatio.Required(CONF_PASSWORD): str,
+                    probatio.Required(CONF_VERIFY_TLS, default=DEFAULT_VERIFY_TLS): bool,
+                    probatio.Optional(CONF_CA_BUNDLE): str,
                 }
             )
         else:
@@ -324,10 +324,10 @@ class RaritanPduConfigFlow(ConfigFlow, domain=DOMAIN):
                     return self.async_abort(reason="reauth_serial_mismatch")
                 return self.async_update_reload_and_abort(entry, data=merged)
 
-        schema = vol.Schema(
+        schema = probatio.Schema(
             {
-                vol.Required(CONF_USERNAME, default=entry.data.get(CONF_USERNAME, "")): str,
-                vol.Required(CONF_PASSWORD): str,
+                probatio.Required(CONF_USERNAME, default=entry.data.get(CONF_USERNAME, "")): str,
+                probatio.Required(CONF_PASSWORD): str,
             }
         )
         return self.async_show_form(
@@ -354,15 +354,15 @@ class RaritanPduConfigFlow(ConfigFlow, domain=DOMAIN):
                     return self.async_abort(reason="reconfigure_serial_mismatch")
                 return self.async_update_reload_and_abort(entry, data=data)
 
-        schema = vol.Schema(
+        schema = probatio.Schema(
             {
-                vol.Required(CONF_HOST, default=entry.data[CONF_HOST]): str,
-                vol.Required(CONF_USERNAME, default=entry.data[CONF_USERNAME]): str,
-                vol.Required(CONF_PASSWORD): str,
-                vol.Required(
+                probatio.Required(CONF_HOST, default=entry.data[CONF_HOST]): str,
+                probatio.Required(CONF_USERNAME, default=entry.data[CONF_USERNAME]): str,
+                probatio.Required(CONF_PASSWORD): str,
+                probatio.Required(
                     CONF_VERIFY_TLS, default=entry.data.get(CONF_VERIFY_TLS, DEFAULT_VERIFY_TLS)
                 ): bool,
-                vol.Optional(
+                probatio.Optional(
                     CONF_CA_BUNDLE,
                     description={"suggested_value": entry.data.get(CONF_CA_BUNDLE)},
                 ): str,
@@ -389,10 +389,10 @@ class RaritanPduOptionsFlow(OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(title="", data=user_input)
         current = self.config_entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
-        schema = vol.Schema(
+        schema = probatio.Schema(
             {
-                vol.Required(CONF_SCAN_INTERVAL, default=current): vol.All(
-                    int, vol.Range(min=MIN_SCAN_INTERVAL, max=MAX_SCAN_INTERVAL)
+                probatio.Required(CONF_SCAN_INTERVAL, default=current): probatio.All(
+                    int, probatio.Range(min=MIN_SCAN_INTERVAL, max=MAX_SCAN_INTERVAL)
                 ),
             }
         )

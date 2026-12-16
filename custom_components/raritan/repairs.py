@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import voluptuous as vol
+import probatio
 from homeassistant.components.repairs import RepairsFlow
 from homeassistant.const import CONF_HOST
 from homeassistant.helpers import issue_registry as ir
@@ -28,9 +28,9 @@ from .const import (
 )
 
 if TYPE_CHECKING:
+    from homeassistant.components.repairs.models import RepairsFlowResult
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
-    from homeassistant.data_entry_flow import FlowResult
 
 
 def create_tls_disabled_issue(hass: HomeAssistant, *, entry_id: str, host: str) -> None:
@@ -125,7 +125,7 @@ class UnreachableRepairFlow(RepairsFlow):
     def __init__(self, entry_id: str) -> None:
         self._entry_id = entry_id
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> RepairsFlowResult:
         entry: ConfigEntry | None = self.hass.config_entries.async_get_entry(self._entry_id)
         if entry is None:
             return self.async_abort(reason="entry_removed")
@@ -148,13 +148,13 @@ class UnreachableRepairFlow(RepairsFlow):
                 # The repairs flow manager deletes the issue on create_entry.
                 return self.async_create_entry(data={})
 
-        schema = vol.Schema(
+        schema = probatio.Schema(
             {
-                vol.Required(CONF_HOST, default=entry.data[CONF_HOST]): str,
-                vol.Required(
+                probatio.Required(CONF_HOST, default=entry.data[CONF_HOST]): str,
+                probatio.Required(
                     CONF_VERIFY_TLS, default=entry.data.get(CONF_VERIFY_TLS, DEFAULT_VERIFY_TLS)
                 ): bool,
-                vol.Optional(
+                probatio.Optional(
                     CONF_CA_BUNDLE,
                     description={"suggested_value": entry.data.get(CONF_CA_BUNDLE)},
                 ): str,

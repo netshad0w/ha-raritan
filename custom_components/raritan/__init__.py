@@ -6,7 +6,7 @@ import logging
 import re
 from typing import TYPE_CHECKING
 
-import voluptuous as vol
+import probatio
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
     CONF_HOST,
@@ -379,8 +379,8 @@ def _async_register_services(hass: HomeAssistant) -> None:
                     translation_placeholders={"error": str(exc)},
                 ) from exc
 
-    entity_target_schema = vol.Schema(
-        {vol.Required("entity_id"): cv.entity_ids}, extra=vol.ALLOW_EXTRA
+    entity_target_schema = probatio.Schema(
+        {probatio.Required("entity_id"): cv.entity_ids}, extra=probatio.ALLOW_EXTRA
     )
     hass.services.async_register(
         DOMAIN, "cycle_outlet", _async_cycle_outlet, schema=entity_target_schema
@@ -389,7 +389,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
         DOMAIN,
         "set_outlet_state",
         _async_set_outlet_state,
-        schema=entity_target_schema.extend({vol.Required("state"): bool}),
+        schema=entity_target_schema.extend({probatio.Required("state"): bool}),
     )
     hass.services.async_register(
         DOMAIN, "reset_energy_counter", _async_reset_energy_counter, schema=entity_target_schema
