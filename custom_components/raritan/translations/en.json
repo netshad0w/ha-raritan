@@ -83,7 +83,7 @@
           }
         },
         "error": {
-          "invalid_auth": "Invalid username or password",
+          "invalid_auth": "The PDU rejected the stored credentials. Update them with Reconfigure on the integration.",
           "cannot_connect": "Cannot reach the PDU",
           "tls_failed": "TLS certificate verification failed",
           "ca_bundle_not_found": "The CA bundle path does not point to a readable .pem, .crt, or .cer file",

@@ -83,7 +83,7 @@
           }
         },
         "error": {
-          "invalid_auth": "Identifiants invalides",
+          "invalid_auth": "Le PDU a refusé les identifiants enregistrés. Mettez-les à jour avec Reconfigurer sur l'intégration.",
           "cannot_connect": "Impossible de joindre le PDU",
           "tls_failed": "Échec de la vérification du certificat TLS",
           "ca_bundle_not_found": "Le chemin du CA bundle ne pointe pas vers un fichier .pem, .crt ou .cer lisible",
