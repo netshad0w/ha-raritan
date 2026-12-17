@@ -20,14 +20,16 @@ from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util.hass_dict import HassKey
 
-from .api import RaritanAPI, RaritanAPIError
+from .api import RaritanAPI, RaritanAPIError, RaritanAuthError
 from .const import (
     CONF_CA_BUNDLE,
     CONF_VERIFY_TLS,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     MIN_FIRMWARE_VERSION,
+    UNREACHABLE_REPAIR_THRESHOLD,
 )
 from .coordinator import RaritanDataUpdateCoordinator
 from .device_info import slug_sensor_id
@@ -36,8 +38,10 @@ from .repairs import (
     cleanup_legacy_serial_keyed_issues,
     clear_firmware_too_old_issue,
     clear_tls_disabled_issue,
+    clear_unreachable_issue,
     create_firmware_too_old_issue,
     create_tls_disabled_issue,
+    create_unreachable_issue,
 )
 
 if TYPE_CHECKING:
@@ -59,6 +63,34 @@ PLATFORMS: list[Platform] = [
 type RaritanConfigEntry = ConfigEntry[RaritanRuntimeData]
 
 
+# Host and first failed probe of the current setup-retry streak, per entry.
+# Without a coordinator there is nothing else to raise the unreachable repair,
+# so an entry that cannot reach the PDU from startup would never offer the fix
+# flow. Keyed on the host too, so a new address starts a new streak.
+_SETUP_UNREACHABLE_SINCE: HassKey[dict[str, tuple[str, float]]] = HassKey(
+    f"{DOMAIN}_setup_unreachable_since"
+)
+
+
+def _note_setup_unreachable(hass: HomeAssistant, entry: RaritanConfigEntry) -> None:
+    """Raise the unreachable repair once setup has failed long enough."""
+    now = hass.loop.time()
+    host = entry.data[CONF_HOST]
+    streaks = hass.data.setdefault(_SETUP_UNREACHABLE_SINCE, {})
+    streak_host, since = streaks.get(entry.entry_id, (host, now))
+    if streak_host != host:
+        since = now
+    streaks[entry.entry_id] = (host, since)
+    elapsed = now - since
+    if elapsed >= UNREACHABLE_REPAIR_THRESHOLD:
+        create_unreachable_issue(
+            hass,
+            entry_id=entry.entry_id,
+            host=host,
+            minutes=int(elapsed // 60),
+        )
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: RaritanConfigEntry) -> bool:
     """Set up Raritan PDU from a config entry."""
     api = RaritanAPI(
@@ -76,8 +108,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: RaritanConfigEntry) -> b
 
     try:
         capabilities = await hass.async_add_executor_job(api.probe)
-    except RaritanAPIError as exc:
+    except RaritanAuthError as exc:
         raise ConfigEntryNotReady(f"Unable to probe Raritan PDU: {exc}") from exc
+    except RaritanAPIError as exc:
+        # Same rule as the coordinator: everything but an auth error counts,
+        # a TLS handshake timeout included.
+        _note_setup_unreachable(hass, entry)
+        raise ConfigEntryNotReady(f"Unable to probe Raritan PDU: {exc}") from exc
+    hass.data.get(_SETUP_UNREACHABLE_SINCE, {}).pop(entry.entry_id, None)
 
     # Drop any legacy serial-keyed issues left by earlier builds; see
     # repairs.cleanup_legacy_serial_keyed_issues for rationale.
@@ -176,6 +214,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: RaritanConfigEntry) -> b
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_update_listener))
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: RaritanConfigEntry) -> None:
+    """Drop what a deleted entry leaves behind: its repairs and setup streak."""
+    clear_tls_disabled_issue(hass, entry_id=entry.entry_id)
+    clear_firmware_too_old_issue(hass, entry_id=entry.entry_id)
+    clear_unreachable_issue(hass, entry_id=entry.entry_id)
+    hass.data.get(_SETUP_UNREACHABLE_SINCE, {}).pop(entry.entry_id, None)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: RaritanConfigEntry) -> bool:
