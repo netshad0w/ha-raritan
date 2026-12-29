@@ -155,6 +155,7 @@ class RaritanAPI:
         # we cache them across ticks instead of re-listing every time.
         self._inlets: list[Any] | None = None
         self._outlets: list[Any] | None = None
+        self._outlet_count: int | None = None
         self._ocps: list[Any] | None = None
         self._inlet_sensors_structs: list[Any] | None = None
         self._outlet_sensors_structs: list[Any] | None = None
@@ -209,6 +210,15 @@ class RaritanAPI:
         _LOGGER.debug("Created HttpAgent for %s", self._host)
         return self._pdu
 
+    def _check_outlets(self, outlets: Any) -> None:
+        """A missing entry can shift the outlet numbers used by existing entities."""
+        if not isinstance(outlets, list) or any(outlet is None for outlet in outlets):
+            raise RaritanConnectionError("PDU returned an invalid outlet list")
+        if self._outlet_count is None:
+            self._outlet_count = len(outlets)
+        elif len(outlets) != self._outlet_count:
+            raise RaritanConnectionError("Outlet count changed. Reload the integration.")
+
     def _ensure_outlets_proxy(self) -> None:
         """Lazily populate ``self._outlets`` (proxy list only).
 
@@ -220,7 +230,9 @@ class RaritanAPI:
         """
         pdu = self._ensure_connected()
         if self._outlets is None:
-            self._outlets = list(pdu.getOutlets())
+            outlets = pdu.getOutlets()
+            self._check_outlets(outlets)
+            self._outlets = list(outlets)
 
     def _ensure_inlets_proxy(self) -> None:
         """Lazily populate ``self._inlets`` (proxy list only). See
@@ -310,6 +322,7 @@ class RaritanAPI:
             if isinstance(r, Exception):
                 raise self._remap(r) from r
         metadata, inlets, outlets, ocps, pdu_sensors = results
+        self._check_outlets(outlets)
 
         if isinstance(pdu_sensors, Exception):
             self._psu_state_sensors = []
@@ -586,7 +599,7 @@ class RaritanAPI:
             self._inlets = list(pdu.getInlets())
         need_outlets = cap.outlet_metering or cap.outlet_switching
         if need_outlets and self._outlets is None:
-            self._outlets = list(pdu.getOutlets())
+            self._ensure_outlets_proxy()
         if not need_outlets:
             self._outlets = []
             self._outlet_sensors_structs = []
