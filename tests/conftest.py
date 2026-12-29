@@ -27,8 +27,6 @@ if TYPE_CHECKING:
 
     from homeassistant.core import HomeAssistant
 
-pytest_plugins = ["pytest_homeassistant_custom_component"]
-
 FIXTURES_DIR = Path(__file__).parent / "fixtures"
 
 
@@ -50,11 +48,6 @@ _INLET_SENSORS_SPEC = pdumodel.Inlet.Sensors
 _OUTLET_SENSORS_SPEC = pdumodel.Outlet.Sensors
 _NUMERIC_SENSOR_SPEC = NumericSensor("/x", _DUMMY_AGENT)
 _ACCUMULATING_NUMERIC_SENSOR_SPEC = AccumulatingNumericSensor("/x", _DUMMY_AGENT)
-
-
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(enable_custom_integrations: Any) -> None:
-    """Enable loading of the raritan custom integration in tests."""
 
 
 @pytest.fixture

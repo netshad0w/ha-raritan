@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 from homeassistant import config_entries
+from homeassistant.components.repairs import repairs_flow_manager
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.setup import async_setup_component
@@ -51,14 +52,14 @@ async def _start_flow(hass: HomeAssistant, entry_id: str) -> RepairsFlowResult:
     """Open the fix flow the way the frontend does, through the repairs manager."""
     assert await async_setup_component(hass, "repairs", {})
     create_unreachable_issue(hass, entry_id=entry_id, host="10.0.0.1", minutes=67)
-    manager = hass.data["repairs"]["flow_manager"]
+    manager = repairs_flow_manager(hass)
     return await manager.async_init(
         DOMAIN, context={"issue_id": f"{ISSUE_UNREACHABLE_EXTENDED}_{entry_id}"}
     )
 
 
 async def _submit(hass: HomeAssistant, flow_id: str, user_input: dict) -> RepairsFlowResult:
-    manager = hass.data["repairs"]["flow_manager"]
+    manager = repairs_flow_manager(hass)
     return await manager.async_configure(flow_id, user_input)
 
 
