@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 from homeassistant import config_entries
+from raritan.rpc.sensors import AlertedSensorManager
 
 from custom_components.raritan.const import (
     CONF_HOST,
@@ -119,26 +120,16 @@ async def test_alert_event_fires_when_alert_appears(
     hass: HomeAssistant, mock_raritan: MagicMock
 ) -> None:
     """Inject an alert via the AlertedSensorManager mock and trigger a refresh."""
-    from custom_components.raritan.const import DOMAIN as _DOMAIN
+    from custom_components.raritan.const import EVENT_TYPE_ALERT
 
     await _setup(hass)
 
-    sd = MagicMock()
-    sensor = MagicMock()
-    sensor.target = "/model/pdu/0/inlet/0/sensors/current"
-    md = MagicMock()
-    md.name = "RMS Current"
-    sensor.getMetaData.return_value = md
-    parent = MagicMock()
-    parent.target = "/model/pdu/0/inlet/0"
-    state = MagicMock()
-    state.name = "CRITICAL"
-    sd.sensor = sensor
-    sd.parent = parent
-    sd.alertState = state
-    mock_raritan.getAlertedSensorManager.return_value.getAlertedSensors.return_value = [sd]
+    events = []
+    hass.bus.async_listen(EVENT_TYPE_ALERT, events.append)
+    mgr = mock_raritan.getAlertedSensorManager.return_value
+    mgr.getAlertedSensors.return_value = [_alerted_sensor()]
 
-    entries = hass.config_entries.async_entries(_DOMAIN)
+    entries = hass.config_entries.async_entries(DOMAIN)
     coord = entries[0].runtime_data.coordinator
     await coord.async_refresh()
     await hass.async_block_till_done()
@@ -149,7 +140,10 @@ async def test_alert_event_fires_when_alert_appears(
         if s.entity_id.startswith("event.") and "alert" in s.entity_id
     ]
     triggered = [s for s in states if s.attributes.get("event_type") == "alert_active"]
-    assert len(triggered) >= 1
+    assert len(triggered) == 1
+    assert triggered[0].attributes["alert_state"] == "WARNED"
+    assert len(events) == 1
+    assert events[0].data["alert_state"] == "WARNED"
 
 
 async def test_alert_event_fires_cleared_when_alert_disappears(
@@ -160,21 +154,8 @@ async def test_alert_event_fires_cleared_when_alert_disappears(
 
     await _setup(hass)
 
-    sd = MagicMock()
-    sensor = MagicMock()
-    sensor.target = "/model/pdu/0/inlet/0/sensors/current"
-    md = MagicMock()
-    md.name = "RMS Current"
-    sensor.getMetaData.return_value = md
-    parent = MagicMock()
-    parent.target = "/model/pdu/0/inlet/0"
-    state = MagicMock()
-    state.name = "CRITICAL"
-    sd.sensor = sensor
-    sd.parent = parent
-    sd.alertState = state
     mgr = mock_raritan.getAlertedSensorManager.return_value
-    mgr.getAlertedSensors.return_value = [sd]
+    mgr.getAlertedSensors.return_value = [_alerted_sensor()]
 
     coord = hass.config_entries.async_entries(_DOMAIN)[0].runtime_data.coordinator
     await coord.async_refresh()
@@ -204,11 +185,9 @@ def _alerted_sensor(target: str = "/model/pdu/0/inlet/0/sensors/current") -> Mag
     sensor.getMetaData.return_value = md
     parent = MagicMock()
     parent.target = "/model/pdu/0/inlet/0"
-    state = MagicMock()
-    state.name = "CRITICAL"
     sd.sensor = sensor
     sd.parent = parent
-    sd.alertState = state
+    sd.alertState = AlertedSensorManager.AlertState.WARNED
     return sd
 
 

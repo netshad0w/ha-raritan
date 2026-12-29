@@ -7,6 +7,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
+from raritan.rpc.sensors import AlertedSensorManager
 
 from custom_components.raritan.api import RaritanAPI
 from custom_components.raritan.device_info import slug_sensor_id
@@ -910,7 +911,7 @@ def test_cycle_outlet_remaps_http_exception(api: RaritanAPI) -> None:
 def _make_sensor_data(
     sensor_target: str = "/model/pdu/0/inlet/0/sensors/current",
     parent_target: str = "/model/pdu/0/inlet/0",
-    state_name: str = "CRITICAL",
+    state: object = AlertedSensorManager.AlertState.CRITICAL,
     sensor_label: str = "RMS Current",
 ) -> MagicMock:
     """Build a SensorData-shaped mock matching the AlertedSensorManager output."""
@@ -923,12 +924,33 @@ def _make_sensor_data(
     sensor.getMetaData.return_value = md
     parent = MagicMock()
     parent.target = parent_target
-    state = MagicMock()
-    state.name = state_name
     sd.sensor = sensor
     sd.parent = parent
     sd.alertState = state
     return sd
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        (AlertedSensorManager.AlertState.UNAVAILABLE, "UNAVAILABLE"),
+        (AlertedSensorManager.AlertState.NORMAL, "NORMAL"),
+        (AlertedSensorManager.AlertState.CRITICAL, "CRITICAL"),
+        (AlertedSensorManager.AlertState.WARNED, "WARNED"),
+        (None, "UNAVAILABLE"),
+        (3, "UNAVAILABLE"),
+        ({"name": "WARNED"}, "UNAVAILABLE"),
+    ],
+)
+def test_alert_severity(
+    api: RaritanAPI, mock_raritan: MagicMock, state: object, expected: str
+) -> None:
+    manager = mock_raritan.getAlertedSensorManager.return_value
+    manager.getAlertedSensors.return_value = [_make_sensor_data(state=state)]
+    cap = api.probe()
+
+    assert api.fetch_alerts(cap)[0].alert_state == expected
+    assert api.fetch_telemetry(cap).current_alerts[0].alert_state == expected
 
 
 def test_fetch_alerts_returns_empty_when_no_alerts(api: RaritanAPI) -> None:
@@ -954,7 +976,6 @@ def test_fetch_alerts_returns_snapshot_with_label_and_state(
         _make_sensor_data(
             sensor_target="/model/pdu/0/inlet/0/sensors/current",
             parent_target="/model/pdu/0/inlet/0",
-            state_name="CRITICAL",
             sensor_label="RMS Current",
         )
     ]
@@ -984,7 +1005,7 @@ def test_fetch_alerts_resolves_all_labels_in_one_bulk(
         _make_sensor_data(
             sensor_target=f"/model/pdu/0/inlet/0/sensors/s{i}",
             parent_target="/model/pdu/0/inlet/0",
-            state_name="WARNING",
+            state=AlertedSensorManager.AlertState.WARNED,
             sensor_label=f"Sensor {i}",
         )
         for i in range(3)
@@ -2105,7 +2126,6 @@ def test_fetch_telemetry_collects_alerts_in_payload(api: RaritanAPI, fake_bulk: 
         _make_sensor_data(
             sensor_target="/model/pdu/0/inlet/0/sensors/current",
             parent_target="/model/pdu/0/inlet/0",
-            state_name="CRITICAL",
             sensor_label="RMS Current",
         )
     ]

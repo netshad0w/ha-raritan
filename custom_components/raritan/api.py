@@ -14,6 +14,7 @@ from raritan.rpc import (
     JsonRpcErrorException,
     pdumodel,
 )
+from raritan.rpc.sensors import AlertedSensorManager
 
 from .device_info import slug_sensor_id
 from .models import (
@@ -1111,7 +1112,15 @@ class RaritanAPI:
 
         snapshots: list[AlertSnapshot] = []
         for sd, idx in zip(rows, md_index, strict=True):
-            alert_state = getattr(getattr(sd, "alertState", None), "name", "UNAVAILABLE")
+            match getattr(sd, "alertState", None):
+                case AlertedSensorManager.AlertState.NORMAL:
+                    alert_state = "NORMAL"
+                case AlertedSensorManager.AlertState.CRITICAL:
+                    alert_state = "CRITICAL"
+                case AlertedSensorManager.AlertState.WARNED:
+                    alert_state = "WARNED"
+                case _:
+                    alert_state = "UNAVAILABLE"
             sensor = getattr(sd, "sensor", None)
             parent = getattr(sd, "parent", None)
             if idx is not None and idx < len(md_results):
@@ -1131,7 +1140,7 @@ class RaritanAPI:
                 AlertSnapshot(
                     sensor_label=sensor_label,
                     parent_label=parent_label,
-                    alert_state=str(alert_state),
+                    alert_state=alert_state,
                     sensor_id=sensor_id,
                 )
             )
