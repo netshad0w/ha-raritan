@@ -1,4 +1,6 @@
 homeassistant==2026.10.4
+# The HA test plugin still patches recover_adapter, removed in newer releases.
+habluetooth==7.1.2
 raritan==4.3.15.53139
 # Runtime deps of HA's core `dhcp` component, which our manifest's dhcp
 # matchers pull in. Bundled in real HA installs; pinned here so the dev
