@@ -68,9 +68,9 @@ _OCP_NUMERIC_SENSOR_NAMES: tuple[str, ...] = (
     "peakCurrent",
 )
 
-# Mapping of sensors.ReadingType integer enum values to our short string types.
+# Mapping of sensors.Sensor type constants to our short string types.
 # Only the env-sensor types we care about; anything else falls back to "UNKNOWN".
-_READING_TYPE_NAMES: dict[int, str] = {
+_SENSOR_TYPE_NAMES: dict[int, str] = {
     8: "TEMPERATURE",
     9: "HUMIDITY",
     10: "AIR_FLOW",
@@ -382,9 +382,9 @@ class RaritanAPI:
     def _warn_on_env_type_change(
         previous: list[_EnvSensor] | None, current: list[_EnvSensor]
     ) -> None:
-        """Warn when a slot reports a different reading type than it used to.
+        """Warn when a slot reports a different sensor type than it used to.
 
-        The entity's device class, unit and name are fixed from the reading type
+        The entity's device class, unit and name are fixed from the sensor type
         the first time it is seen. When a serial-less slot is reused for a
         different SmartSensor it keeps its base id, so it either reuses the same
         entity (same kind) and freezes it on the stale class, or flips the
@@ -401,7 +401,7 @@ class RaritanAPI:
 
         def _base(sensor_id: str) -> str:
             # Drop the trailing :n0 / :s0 kind suffix so a numeric<->state swap on
-            # the same slot still compares against its prior reading type.
+            # the same slot still compares against its prior sensor type.
             return sensor_id.rsplit(":", 1)[0]
 
         prior_types = {_base(s.sensor_id): s.sensor_type for s in previous}
@@ -543,11 +543,11 @@ class RaritanAPI:
         if spec is None or isinstance(spec, Exception):
             return ("UNKNOWN", None)
         try:
-            rt_raw = getattr(spec, "readingtype", None)
-            rt = int(rt_raw) if rt_raw is not None else None
+            kind_raw = getattr(spec, "type", None)
+            kind = int(kind_raw) if kind_raw is not None else None
             unit_raw = getattr(spec, "unit", None)
             unit_int = int(unit_raw) if unit_raw is not None else None
-            stype = _READING_TYPE_NAMES.get(rt, "UNKNOWN") if rt is not None else "UNKNOWN"
+            stype = _SENSOR_TYPE_NAMES.get(kind, "UNKNOWN") if kind is not None else "UNKNOWN"
             unit = _UNIT_NAMES.get(unit_int) if unit_int is not None else None
             return (stype, unit)
         except Exception as exc:

@@ -94,12 +94,12 @@ def test_env_binary_known_type_sets_device_class() -> None:
     ]
     coord = _coord(_caps(env_ids=("abc:s0",)), _payload(env=env))
     ent = RaritanEnvBinarySensor(coordinator=coord, sensor_id="abc:s0")
-    assert ent.device_class == "opening"
+    assert ent.device_class == "problem"
     assert ent.is_on is True
 
 
 def test_env_binary_trip_sets_problem_device_class() -> None:
-    """A TRIP state sensor (readingtype 14) maps to the PROBLEM device class."""
+    """A TRIP state sensor (type 14) maps to the PROBLEM device class."""
     env = [
         EnvSensorReading(
             sensor_id="trip:s0",

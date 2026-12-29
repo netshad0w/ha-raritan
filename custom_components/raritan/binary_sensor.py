@@ -31,9 +31,10 @@ PARALLEL_UPDATES = 0
 
 # Map env sensor types we care about to a binary_sensor device class.
 _ENV_STATE_DEVICE_CLASS: dict[str, BinarySensorDeviceClass | None] = {
-    "CONTACT": BinarySensorDeviceClass.OPENING,
-    "DRY_CONTACT": BinarySensorDeviceClass.OPENING,
-    "POWERED_DRY_CONTACT": BinarySensorDeviceClass.OPENING,
+    # Xerus reports normal/alarmed for contact closures and off/on for dry contacts.
+    "CONTACT": BinarySensorDeviceClass.PROBLEM,
+    "DRY_CONTACT": None,
+    "POWERED_DRY_CONTACT": None,
     "ON_OFF": BinarySensorDeviceClass.POWER,
     "TRIP": BinarySensorDeviceClass.PROBLEM,
     "WATER_LEAK": BinarySensorDeviceClass.MOISTURE,
