@@ -26,7 +26,7 @@ updates:
       - dependency-name: "aiodhcpwatcher"
       - dependency-name: "aiodiscover"
       - dependency-name: "cached-ipaddress"
-      - dependency-name: "pytest-homeassistant-custom-component"
+      - dependency-name: "pytest-homeassistant"
       - dependency-name: "pytest"
       - dependency-name: "pytest-cov"
       - dependency-name: "pytest-asyncio"
