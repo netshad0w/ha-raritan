@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import suppress
 from datetime import timedelta
+from threading import Event
 from typing import TYPE_CHECKING
 
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -24,6 +26,8 @@ from .models import AlertSnapshot, CoordinatorPayload
 from .repairs import clear_unreachable_issue, create_unreachable_issue
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
 
@@ -100,6 +104,27 @@ class RaritanDataUpdateCoordinator(DataUpdateCoordinator[CoordinatorPayload]):
         """Last seen alerts from the previous tick (for diagnostics)."""
         return list(self._previous_alerts) if self._previous_alerts is not None else []
 
+    async def _async_run_sdk[T](self, call: Callable[[], T]) -> T:
+        """Keep the coordinator lock until the executor job has finished."""
+        cancelled = Event()
+
+        def run() -> T:
+            if cancelled.is_set():
+                raise asyncio.CancelledError
+            return call()
+
+        job = self.hass.async_add_executor_job(run)
+        try:
+            return await asyncio.shield(job)
+        except asyncio.CancelledError:
+            # Skip queued commands, but let a running call finish before unlocking.
+            cancelled.set()
+            cleanup = asyncio.gather(job, return_exceptions=True)
+            while not cleanup.done():
+                with suppress(asyncio.CancelledError):
+                    await asyncio.shield(cleanup)
+            raise
+
     async def async_set_outlet_state(self, *, idx: int, on: bool) -> None:
         """Drive ``api.set_outlet_state`` under the shared coordinator lock.
 
@@ -114,9 +139,7 @@ class RaritanDataUpdateCoordinator(DataUpdateCoordinator[CoordinatorPayload]):
         still converges on the true state.
         """
         async with self._lock:
-            await self.hass.async_add_executor_job(
-                lambda: self._api.set_outlet_state(idx=idx, on=on)
-            )
+            await self._async_run_sdk(lambda: self._api.set_outlet_state(idx=idx, on=on))
         await self.async_request_refresh()
 
     async def async_cycle_outlet(self, *, idx: int) -> None:
@@ -124,19 +147,19 @@ class RaritanDataUpdateCoordinator(DataUpdateCoordinator[CoordinatorPayload]):
         :meth:`async_set_outlet_state` for rationale.
         """
         async with self._lock:
-            await self.hass.async_add_executor_job(lambda: self._api.cycle_outlet(idx=idx))
+            await self._async_run_sdk(lambda: self._api.cycle_outlet(idx=idx))
         await self.async_request_refresh()
 
     async def async_reset_inlet_energy(self, *, idx: int) -> None:
         """Drive ``api.reset_inlet_energy`` under the shared coordinator lock."""
         async with self._lock:
-            await self.hass.async_add_executor_job(lambda: self._api.reset_inlet_energy(idx=idx))
+            await self._async_run_sdk(lambda: self._api.reset_inlet_energy(idx=idx))
         await self.async_request_refresh()
 
     async def async_reset_outlet_energy(self, *, idx: int) -> None:
         """Drive ``api.reset_outlet_energy`` under the shared coordinator lock."""
         async with self._lock:
-            await self.hass.async_add_executor_job(lambda: self._api.reset_outlet_energy(idx=idx))
+            await self._async_run_sdk(lambda: self._api.reset_outlet_energy(idx=idx))
         await self.async_request_refresh()
 
     async def async_refresh_capabilities(self) -> CapabilityMatrix:
@@ -149,8 +172,8 @@ class RaritanDataUpdateCoordinator(DataUpdateCoordinator[CoordinatorPayload]):
         first forces ``probe()`` to rebuild a clean connection.
         """
         async with self._lock:
-            await self.hass.async_add_executor_job(self._api.close)
-            cap = await self.hass.async_add_executor_job(self._api.probe)
+            await self._async_run_sdk(self._api.close)
+            cap = await self._async_run_sdk(self._api.probe)
         self._capabilities = cap
         return cap
 
@@ -193,7 +216,7 @@ class RaritanDataUpdateCoordinator(DataUpdateCoordinator[CoordinatorPayload]):
             if self._ticks_since_env_scan >= ENV_RESCAN_EVERY:
                 self._ticks_since_env_scan = 0
                 try:
-                    await self.hass.async_add_executor_job(self._api.refresh_env_sensors)
+                    await self._async_run_sdk(self._api.refresh_env_sensors)
                 except RaritanAPIError as exc:
                     # Expected transport/SDK failure: keep the prior env set and
                     # carry on with the tick. Quiet by design (hot-plug rescan).
@@ -204,8 +227,8 @@ class RaritanDataUpdateCoordinator(DataUpdateCoordinator[CoordinatorPayload]):
                     # so it surfaces instead of being silently swallowed.
                     _LOGGER.exception("Unexpected error during env peripheral rescan (non-fatal)")
             try:
-                payload = await self.hass.async_add_executor_job(
-                    self._api.fetch_telemetry, self._capabilities
+                payload = await self._async_run_sdk(
+                    lambda: self._api.fetch_telemetry(self._capabilities)
                 )
             except RaritanAuthError as exc:
                 raise ConfigEntryAuthFailed(str(exc)) from exc

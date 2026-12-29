@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from threading import Event
 from typing import TYPE_CHECKING
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
@@ -667,6 +668,80 @@ async def test_async_reset_outlet_energy_holds_lock(
     await coord.async_reset_outlet_energy(idx=2)
     api.reset_outlet_energy.assert_called_once_with(idx=2)
     assert seen_locked == [True]
+    await coord.async_shutdown()
+
+
+@pytest.mark.parametrize("fail", [False, True])
+async def test_cancelled_write_blocks_poll_until_worker_finishes(
+    hass: HomeAssistant, capability: CapabilityMatrix, fake_payload: CoordinatorPayload, fail: bool
+) -> None:
+    started = asyncio.Event()
+    release = Event()
+
+    def write(**kwargs) -> None:
+        hass.loop.call_soon_threadsafe(started.set)
+        assert release.wait(timeout=5)
+        if fail:
+            raise RaritanConnectionError("late failure")
+
+    api = _make_api(fake_payload)
+    api.set_outlet_state.side_effect = write
+    coord = RaritanDataUpdateCoordinator(
+        hass=hass,
+        config_entry=MockConfigEntry(domain=DOMAIN, entry_id="ENTRY1"),
+        api=api,
+        capabilities=capability,
+        scan_interval=5,
+    )
+    task = asyncio.create_task(coord.async_set_outlet_state(idx=1, on=True))
+    try:
+        await asyncio.wait_for(started.wait(), 2)
+        for _ in range(2):
+            task.cancel()
+            await asyncio.sleep(0)
+        await coord.async_refresh()
+        api.fetch_telemetry.assert_not_called()
+        assert not task.done()
+    finally:
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    await coord.async_refresh()
+    api.fetch_telemetry.assert_called_once_with(capability)
+    await coord.async_shutdown()
+
+
+async def test_cancelled_queued_cycle_is_not_sent(
+    hass: HomeAssistant, capability: CapabilityMatrix
+) -> None:
+    api = MagicMock()
+    coord = RaritanDataUpdateCoordinator(
+        hass=hass,
+        config_entry=MockConfigEntry(domain=DOMAIN, entry_id="ENTRY1"),
+        api=api,
+        capabilities=capability,
+        scan_interval=5,
+    )
+    queued = asyncio.Event()
+    release = asyncio.Event()
+
+    async def delayed_job(call):
+        queued.set()
+        await release.wait()
+        return call()
+
+    def submit(call):
+        return asyncio.create_task(delayed_job(call))
+
+    with patch.object(hass, "async_add_executor_job", side_effect=submit):
+        task = asyncio.create_task(coord.async_cycle_outlet(idx=1))
+        await asyncio.wait_for(queued.wait(), 2)
+        task.cancel()
+        await asyncio.sleep(0)
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    api.cycle_outlet.assert_not_called()
     await coord.async_shutdown()
 
 
