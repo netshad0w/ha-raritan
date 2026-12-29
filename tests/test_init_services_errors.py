@@ -75,12 +75,24 @@ async def test_cycle_outlet_non_outlet_entity_raises(
         )
 
 
+@pytest.mark.parametrize("code", [1, 3, 5])
 async def test_cycle_outlet_api_error_raises(
+    hass: HomeAssistant, mock_raritan_with_outlets: MagicMock, code: int
+) -> None:
+    await _setup(hass)
+    mock_raritan_with_outlets.getOutlets.return_value[0].cyclePowerState.return_value = code
+    with pytest.raises(HomeAssistantError, match=f"Failed to cycle outlet 1: .*code {code}"):
+        await hass.services.async_call(
+            DOMAIN, "cycle_outlet", {ATTR_ENTITY_ID: _first_switch(hass)}, blocking=True
+        )
+
+
+async def test_cycle_outlet_invalid_result_raises(
     hass: HomeAssistant, mock_raritan_with_outlets: MagicMock
 ) -> None:
     await _setup(hass)
-    _coordinator(hass).async_cycle_outlet = AsyncMock(side_effect=RaritanAPIError("boom"))
-    with pytest.raises(HomeAssistantError, match="Failed to cycle outlet"):
+    mock_raritan_with_outlets.getOutlets.return_value[0].cyclePowerState.return_value = False
+    with pytest.raises(HomeAssistantError, match="Invalid outlet command result"):
         await hass.services.async_call(
             DOMAIN, "cycle_outlet", {ATTR_ENTITY_ID: _first_switch(hass)}, blocking=True
         )
@@ -99,12 +111,13 @@ async def test_set_outlet_state_unresolvable_entity_raises(
         )
 
 
+@pytest.mark.parametrize("code", [1, 3, 5])
 async def test_set_outlet_state_api_error_raises(
-    hass: HomeAssistant, mock_raritan_with_outlets: MagicMock
+    hass: HomeAssistant, mock_raritan_with_outlets: MagicMock, code: int
 ) -> None:
     await _setup(hass)
-    _coordinator(hass).async_set_outlet_state = AsyncMock(side_effect=RaritanAPIError("boom"))
-    with pytest.raises(HomeAssistantError, match="Failed to set outlet"):
+    mock_raritan_with_outlets.getOutlets.return_value[0].setPowerState.return_value = code
+    with pytest.raises(HomeAssistantError, match=f"Failed to set outlet 1 state: .*code {code}"):
         await hass.services.async_call(
             DOMAIN,
             "set_outlet_state",
