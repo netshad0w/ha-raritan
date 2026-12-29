@@ -7,6 +7,7 @@ import ssl
 import time
 from typing import Any, NamedTuple
 
+import raritan.rpc.sensors as rpc_sensors
 from raritan.rpc import (
     Agent,
     BulkRequestHelper,
@@ -85,6 +86,17 @@ _READING_TYPE_NAMES: dict[int, str] = {
     39: "DRY_CONTACT",
     40: "POWERED_DRY_CONTACT",
     50: "DEW_POINT",
+}
+
+# Active and apparent power share a sensor type, so the unit matters.
+_ALERT_SENSOR_LABELS = {
+    (rpc_sensors.Sensor.VOLTAGE, rpc_sensors.Sensor.VOLT): "Voltage",
+    (rpc_sensors.Sensor.CURRENT, rpc_sensors.Sensor.AMPERE): "Current",
+    (rpc_sensors.Sensor.POWER, rpc_sensors.Sensor.WATT): "Active power",
+    (rpc_sensors.Sensor.POWER, rpc_sensors.Sensor.VOLT_AMP): "Apparent power",
+    (rpc_sensors.Sensor.POWER_FACTOR, rpc_sensors.Sensor.NONE): "Power factor",
+    (rpc_sensors.Sensor.ENERGY, rpc_sensors.Sensor.WATT_HOUR): "Active energy",
+    (rpc_sensors.Sensor.FREQUENCY, rpc_sensors.Sensor.HZ): "Frequency",
 }
 
 # Mapping of sensors.Unit integer enum values to display unit strings.
@@ -954,7 +966,7 @@ class RaritanAPI:
                 if isinstance(alert_result, Exception):
                     self._alerted_sensor_manager = None
                 else:
-                    current_alerts = self._build_alert_snapshots(alert_result)
+                    current_alerts = self._build_alert_snapshots(alert_result, cap.nb_inlets)
         except (HttpException, JsonRpcErrorException) as exc:
             # Drop cached proxies; the next tick will re-fetch them after
             # whatever transient transport issue caused this.
@@ -1040,7 +1052,7 @@ class RaritanAPI:
             # Drop the cached manager so the next call retries.
             self._alerted_sensor_manager = None
             raise mapped from exc
-        return self._build_alert_snapshots(sensor_data_list)
+        return self._build_alert_snapshots(sensor_data_list, _cap.nb_inlets)
 
     @staticmethod
     def _friendly_parent_label(target: str) -> str:
@@ -1072,9 +1084,14 @@ class RaritanAPI:
         if md is None or isinstance(md, Exception):
             return "?"
         # Try a name attr first, then fall back to type/typeSpec representations.
-        return str(getattr(md, "name", None) or getattr(md, "type", "?"))
+        if name := getattr(md, "name", None):
+            return str(name)
+        spec = getattr(md, "type", "?")
+        if isinstance(spec, rpc_sensors.Sensor.TypeSpec):
+            return _ALERT_SENSOR_LABELS.get((spec.type, spec.unit)) or str(spec)
+        return str(spec)
 
-    def _build_alert_snapshots(self, sensor_data_list: Any) -> list[AlertSnapshot]:
+    def _build_alert_snapshots(self, sensor_data_list: Any, nb_inlets: int) -> list[AlertSnapshot]:
         """Decode an AlertedSensorManager.getAlertedSensors() result into snapshots.
 
         All per-sensor ``getMetaData`` lookups are batched into a single
@@ -1122,11 +1139,12 @@ class RaritanAPI:
             # (the RID string). The leading-underscore `_target` form is not part
             # of the SDK API and would silently break on a future SDK refactor.
             sensor_id = str(getattr(sensor, "target", "")) if sensor is not None else ""
-            parent_label = (
-                self._friendly_parent_label(str(getattr(parent, "target", "")))
-                if parent is not None
-                else "?"
-            )
+            if nb_inlets == 1 and isinstance(parent, pdumodel.Inlet):
+                parent_label = "Inlet 1"
+            elif parent is not None:
+                parent_label = self._friendly_parent_label(str(getattr(parent, "target", "")))
+            else:
+                parent_label = "?"
             snapshots.append(
                 AlertSnapshot(
                     sensor_label=sensor_label,

@@ -974,6 +974,83 @@ def test_fetch_alerts_returns_snapshot_with_label_and_state(
     assert s.sensor_id == "/model/pdu/0/inlet/0/sensors/current"
 
 
+def test_single_inlet_power_alert(api: RaritanAPI, mock_raritan: MagicMock) -> None:
+    from raritan.rpc import pdumodel
+    from raritan.rpc.sensors import NumericSensor, Sensor
+
+    sd = _make_sensor_data(sensor_target="/opaque/measurement")
+    sd.parent = pdumodel.Inlet("/opaque/source", MagicMock())
+    sd.sensor.getMetaData.return_value = NumericSensor.MetaData(
+        type=Sensor.TypeSpec(type=Sensor.POWER, unit=Sensor.WATT)
+    )
+    mock_raritan.getAlertedSensorManager.return_value.getAlertedSensors.return_value = [sd]
+
+    cap = api.probe()
+    (first,) = api.fetch_alerts(cap)
+    (polled,) = api.fetch_telemetry(cap).current_alerts
+    for alert in (first, polled):
+        assert alert.sensor_label == "Active power"
+        assert alert.parent_label == "Inlet 1"
+        assert alert.sensor_id == "/opaque/measurement"
+
+
+def test_alert_sensor_labels(api: RaritanAPI, mock_raritan: MagicMock) -> None:
+    from raritan.rpc.sensors import NumericSensor, Sensor
+
+    manager = mock_raritan.getAlertedSensorManager.return_value
+    cases = [
+        (Sensor.VOLTAGE, Sensor.VOLT, "Voltage"),
+        (Sensor.CURRENT, Sensor.AMPERE, "Current"),
+        (Sensor.POWER, Sensor.WATT, "Active power"),
+        (Sensor.POWER, Sensor.VOLT_AMP, "Apparent power"),
+        (Sensor.POWER_FACTOR, Sensor.NONE, "Power factor"),
+        (Sensor.ENERGY, Sensor.WATT_HOUR, "Active energy"),
+        (Sensor.FREQUENCY, Sensor.HZ, "Frequency"),
+    ]
+    rows = []
+    for quantity, unit, _ in cases:
+        sd = _make_sensor_data(sensor_target=f"/sensor/{len(rows)}")
+        sd.sensor.getMetaData.return_value = NumericSensor.MetaData(
+            type=Sensor.TypeSpec(type=quantity, unit=unit)
+        )
+        rows.append(sd)
+    manager.getAlertedSensors.return_value = rows
+
+    alerts = api.fetch_alerts(api.probe())
+    assert [a.sensor_label for a in alerts] == [label for _, _, label in cases]
+
+
+def test_named_outlet_alert_keeps_its_labels(api: RaritanAPI, mock_raritan: MagicMock) -> None:
+    from raritan.rpc import pdumodel
+    from raritan.rpc.sensors import Sensor
+
+    sd = _make_sensor_data(sensor_label="Rack power")
+    sd.parent = pdumodel.Outlet("/model/pdu/0/outlet/2", MagicMock())
+    sd.sensor.getMetaData.return_value.type = Sensor.TypeSpec(type=Sensor.POWER, unit=Sensor.WATT)
+    mock_raritan.getAlertedSensorManager.return_value.getAlertedSensors.return_value = [sd]
+
+    (alert,) = api.fetch_alerts(api.probe())
+    assert alert.sensor_label == "Rack power"
+    assert alert.parent_label == "Outlet 3"
+
+
+def test_unknown_alert_type_and_multiple_inlets(api: RaritanAPI, mock_raritan: MagicMock) -> None:
+    from raritan.rpc import pdumodel
+    from raritan.rpc.sensors import NumericSensor, Sensor
+
+    inlets = [pdumodel.Inlet(path, MagicMock()) for path in ("/a", "/b")]
+    mock_raritan.getInlets.return_value = inlets
+    sd = _make_sensor_data()
+    sd.parent = inlets[1]
+    spec = Sensor.TypeSpec(type=Sensor.POWER, unit=Sensor.NONE)
+    sd.sensor.getMetaData.return_value = NumericSensor.MetaData(type=spec)
+    mock_raritan.getAlertedSensorManager.return_value.getAlertedSensors.return_value = [sd]
+
+    (alert,) = api.fetch_alerts(api.probe())
+    assert alert.sensor_label == str(spec)
+    assert alert.parent_label == "/b"
+
+
 def test_fetch_alerts_resolves_all_labels_in_one_bulk(
     api: RaritanAPI, fake_bulk: MagicMock
 ) -> None:
