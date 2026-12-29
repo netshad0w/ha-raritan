@@ -89,6 +89,7 @@ class EnvSensorReading:
     value: float | None  # for numeric sensors
     state: bool | None  # for state sensors
     unit: str | None  # "°C", "%", "hPa", "m/s"; None for state sensors
+    is_binary: bool = False
 
 
 @dataclass(frozen=True, slots=True)

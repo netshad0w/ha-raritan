@@ -272,6 +272,58 @@ async def test_env_state_binary_sensor_created_for_contact(
     assert contact_states[0].state == "on"
 
 
+async def test_unavailable_contact_readings_are_unknown(
+    hass: HomeAssistant, mock_raritan: MagicMock
+) -> None:
+    from types import SimpleNamespace
+
+    from raritan.rpc import Time
+    from raritan.rpc.sensors import Sensor, StateSensor
+
+    mock_raritan.getOverCurrentProtectors.return_value = []
+    inner = MagicMock(spec=["getTypeSpec", "getState"])
+    inner.getTypeSpec.return_value = Sensor.TypeSpec(
+        readingtype=Sensor.DISCRETE_ON_OFF, type=Sensor.CONTACT_CLOSURE, unit=Sensor.NONE
+    )
+    timestamp = Time(2026, 1, 1)
+    inner.getState.return_value = StateSensor.State(timestamp, available=False, value=0)
+    slot = MagicMock()
+    slot.getDevice.return_value.deviceID.serial = "CONTACT-1"
+    slot.getDevice.return_value.device = inner
+    mock_raritan.getPeripheralDeviceManager.return_value.getDeviceSlots.return_value = [slot]
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        user_input={
+            CONF_HOST: "10.0.0.1",
+            CONF_USERNAME: "admin",
+            CONF_PASSWORD: "secret",
+            CONF_VERIFY_TLS: True,
+        },
+    )
+    await hass.async_block_till_done()
+    (contact,) = hass.states.async_all("binary_sensor")
+    assert contact.state == "unknown"
+
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    for reading, expected in (
+        (StateSensor.State(timestamp, available=True, value=1), "on"),
+        (StateSensor.State(timestamp, available=False, value=0), "unknown"),
+        (SimpleNamespace(available=True), "unknown"),
+        (SimpleNamespace(available=True, value=True), "unknown"),
+        (SimpleNamespace(available=True, value="0"), "unknown"),
+        (StateSensor.State(timestamp, available=True, value=2), "unknown"),
+        (StateSensor.State(timestamp, available=True, value=0), "off"),
+    ):
+        inner.getState.return_value = reading
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get(contact.entity_id).state == expected
+
+
 def test_is_state_env_classification() -> None:
     """_is_state_env: state peripherals qualify, numeric do not, and a fully
     unclassified reading (no value, no state) is dropped, not turned into a
