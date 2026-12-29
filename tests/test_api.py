@@ -683,25 +683,27 @@ def test_fetch_telemetry_reads_outlet_state_only_when_switching_only(
         serial="S",
         hw_revision=None,
         nb_inlets=0,
-        outlet_ids=(1,),
+        outlet_ids=(1, 2, 3, 4, 5),
         ocp_ids=(),
         env_sensor_ids=(),
         outlet_switching=True,
         outlet_metering=False,
     )
     pdu = MagicMock()
-    from raritan.rpc import pdumodel
-
-    outlet = MagicMock()
-    metadata = MagicMock()
-    metadata.label = "A1"
-    outlet.getMetaData.return_value = metadata
-    state = MagicMock()
-    state.available = True
-    state.powerState = pdumodel.Outlet.PowerState.PS_ON
-    outlet.getState.return_value = state
     pdu.getInlets.return_value = []
-    pdu.getOutlets.return_value = [outlet]
+    unavailable = _make_outlet_mock_v2(2, "A2", False)
+    unavailable.getState.return_value.available = False
+    unknown = _make_outlet_mock_v2(3, "A3", True)
+    unknown.getState.return_value.powerState = None
+    malformed = _make_outlet_mock_v2(4, "A4", False)
+    malformed.getState.return_value.available = "false"
+    pdu.getOutlets.return_value = [
+        _make_outlet_mock_v2(1, "A1", True),
+        unavailable,
+        unknown,
+        malformed,
+        _make_outlet_mock_v2(5, "A5", False),
+    ]
 
     with (
         patch("custom_components.raritan.api.Agent"),
@@ -710,8 +712,7 @@ def test_fetch_telemetry_reads_outlet_state_only_when_switching_only(
     ):
         payload = api.fetch_telemetry(cap)
 
-    assert len(payload.outlets) == 1
-    assert payload.outlets[0].on is True
+    assert [reading.on for reading in payload.outlets] == [True, None, None, None, False]
     assert payload.outlets[0].voltage is None  # not metered
 
 
@@ -723,7 +724,7 @@ def test_fetch_telemetry_handles_outlet_label_state_and_invalid_sensor(
     Replaces the deleted `_read_outlet` unit test. Each per-outlet call is queued
     on the bulk helper, so an exception in any of them surfaces as an Exception
     object in the results list, and the api decoder then falls back to defaults
-    (label = str(idx), on = False) and propagates None for invalid readings.
+    (label = str(idx), on = None) and propagates None for invalid readings.
     """
     cap = CapabilityMatrix(
         model="X",
@@ -762,7 +763,7 @@ def test_fetch_telemetry_handles_outlet_label_state_and_invalid_sensor(
     reading = payload.outlets[0]
     assert reading.idx == 1
     assert reading.label == "1"  # fallback after getMetaData raised
-    assert reading.on is False  # fallback after getState raised
+    assert reading.on is None  # fallback after getState raised
     assert reading.voltage is None  # absent attribute on Sensors struct
     assert reading.current is None  # invalid reading
     assert reading.active_power == 2.0

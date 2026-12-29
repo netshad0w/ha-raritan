@@ -831,11 +831,12 @@ class RaritanAPI:
                 )
                 # Outlet.getState() returns Outlet.State STRUCT (not the enum).
                 # The enum lives at state.powerState; state.available gates validity.
-                on = (
-                    not isinstance(state, Exception)
-                    and getattr(state, "available", False)
-                    and getattr(state, "powerState", None) == pdumodel.Outlet.PowerState.PS_ON
-                )
+                on = None
+                if not isinstance(state, Exception) and getattr(state, "available", False) is True:
+                    power_state = getattr(state, "powerState", None)
+                    ps = pdumodel.Outlet.PowerState
+                    if power_state in (ps.PS_ON, ps.PS_OFF):
+                        on = power_state == ps.PS_ON
 
                 if cap.outlet_metering and outlet_idx - 1 < len(outlet_request_layout):
                     row = outlet_request_layout[outlet_idx - 1]

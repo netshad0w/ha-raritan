@@ -67,6 +67,10 @@ class RaritanOutletSwitch(CoordinatorEntity["RaritanDataUpdateCoordinator"], Swi
         )
 
     @property
+    def available(self) -> bool:
+        return super().available and (self.coordinator.data is None or self.is_on is not None)
+
+    @property
     def is_on(self) -> bool | None:
         if self.coordinator.data is None:
             return None

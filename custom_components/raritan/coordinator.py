@@ -70,7 +70,7 @@ class RaritanDataUpdateCoordinator(DataUpdateCoordinator[CoordinatorPayload]):
         self._entry_id = config_entry.entry_id
         self._lock = asyncio.Lock()
         self._consecutive_skips = 0
-        self._previous_outlets: list[OutletReading] | None = None
+        self._last_known_on: dict[int, bool] = {}
         self._previous_alerts: list[AlertSnapshot] | None = None
         # Monotonic timestamp of the first failure in the current unreachable
         # streak, or None while the PDU is reachable. Drives the
@@ -225,7 +225,7 @@ class RaritanDataUpdateCoordinator(DataUpdateCoordinator[CoordinatorPayload]):
             self._consecutive_skips = 0
             self._note_reachable()
 
-            # Diff outlets against the previous tick, firing bus events for any flips.
+            # Fire bus events only when two valid readings differ.
             self._fire_outlet_state_change_events(payload.outlets)
 
             # The alert poll is folded into fetch_telemetry's single bulk, so
@@ -233,7 +233,6 @@ class RaritanDataUpdateCoordinator(DataUpdateCoordinator[CoordinatorPayload]):
             current_alerts = payload.current_alerts
             self._fire_alert_events(current_alerts)
 
-            self._previous_outlets = list(payload.outlets)
             self._previous_alerts = list(current_alerts)
             return payload
 
@@ -267,12 +266,12 @@ class RaritanDataUpdateCoordinator(DataUpdateCoordinator[CoordinatorPayload]):
         clear_unreachable_issue(self.hass, entry_id=self._entry_id)
 
     def _fire_outlet_state_change_events(self, outlets: list[OutletReading]) -> None:
-        if self._previous_outlets is None:
-            return
-        previous_by_idx = {o.idx: o for o in self._previous_outlets}
         for outlet in outlets:
-            prev = previous_by_idx.get(outlet.idx)
-            if prev is None or prev.on == outlet.on:
+            if outlet.on is None:
+                continue
+            previous = self._last_known_on.get(outlet.idx)
+            self._last_known_on[outlet.idx] = outlet.on
+            if previous is None or previous == outlet.on:
                 continue
             self.hass.bus.async_fire(
                 EVENT_TYPE_OUTLET_STATE_CHANGED,
@@ -281,7 +280,7 @@ class RaritanDataUpdateCoordinator(DataUpdateCoordinator[CoordinatorPayload]):
                     "entry_id": self._entry_id,
                     "outlet_idx": outlet.idx,
                     "outlet_label": outlet.label,
-                    "on_before": prev.on,
+                    "on_before": previous,
                     "on_after": outlet.on,
                 },
             )
