@@ -422,6 +422,8 @@ def _make_outlet_mock_v2(
     state.available = True
     state.powerState = pdumodel.Outlet.PowerState.PS_ON if on else pdumodel.Outlet.PowerState.PS_OFF
     outlet.getState.return_value = state
+    outlet.setPowerState.return_value = 0
+    outlet.cyclePowerState.return_value = 0
     sensors = MagicMock()
     sensors.voltage.getReading.return_value = MagicMock(value=voltage, valid=True)
     sensors.current.getReading.return_value = MagicMock(value=current, valid=True)
@@ -806,6 +808,7 @@ def test_set_outlet_state_on_calls_setPowerState_with_PS_ON(api: RaritanAPI) -> 
 
     pdu = MagicMock()
     outlet1, outlet2 = MagicMock(), MagicMock()
+    outlet2.setPowerState.return_value = 0
     pdu.getOutlets.return_value = [outlet1, outlet2]
     with (
         patch("custom_components.raritan.api.Agent"),
@@ -821,6 +824,7 @@ def test_set_outlet_state_off_calls_setPowerState_with_PS_OFF(api: RaritanAPI) -
 
     pdu = MagicMock()
     outlet = MagicMock()
+    outlet.setPowerState.return_value = 0
     pdu.getOutlets.return_value = [outlet]
     with (
         patch("custom_components.raritan.api.Agent"),
@@ -846,6 +850,7 @@ def test_set_outlet_state_invalid_idx_raises_value_error(api: RaritanAPI) -> Non
 def test_cycle_outlet_calls_cyclePowerState(api: RaritanAPI) -> None:
     pdu = MagicMock()
     outlet = MagicMock()
+    outlet.cyclePowerState.return_value = 0
     pdu.getOutlets.return_value = [outlet]
     with (
         patch("custom_components.raritan.api.Agent"),

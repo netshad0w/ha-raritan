@@ -992,7 +992,8 @@ class RaritanAPI:
             if idx < 1 or idx > len(outlets):
                 raise RaritanConnectionError(f"Outlet index {idx} out of range (1..{len(outlets)})")
             ps = pdumodel.Outlet.PowerState
-            outlets[idx - 1].setPowerState(ps.PS_ON if on else ps.PS_OFF)
+            code = outlets[idx - 1].setPowerState(ps.PS_ON if on else ps.PS_OFF)
+            _check_outlet_result(code)
         except (HttpException, JsonRpcErrorException) as exc:
             raise self._remap(exc) from exc
 
@@ -1003,7 +1004,8 @@ class RaritanAPI:
             outlets = self._outlets or []
             if idx < 1 or idx > len(outlets):
                 raise RaritanConnectionError(f"Outlet index {idx} out of range (1..{len(outlets)})")
-            outlets[idx - 1].cyclePowerState()
+            code = outlets[idx - 1].cyclePowerState()
+            _check_outlet_result(code)
         except (HttpException, JsonRpcErrorException) as exc:
             raise self._remap(exc) from exc
 
@@ -1169,6 +1171,13 @@ class RaritanAPI:
         """Reset the cumulative energy counter on outlet `idx` (1-based)."""
         self._ensure_outlets_proxy()
         self._reset_energy(proxy_list=self._outlets or [], proxy_name="Outlet", idx=idx)
+
+
+def _check_outlet_result(code: int) -> None:
+    if type(code) is not int:
+        raise RaritanAPIError("Invalid outlet command result")
+    if code != 0:
+        raise RaritanAPIError(f"PDU rejected the command (code {code})")
 
 
 def _label_or_default(md: Any, idx: int) -> str:

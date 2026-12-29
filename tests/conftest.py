@@ -245,6 +245,8 @@ async def mock_raritan_with_outlets(
         metadata.isSwitchable = True
         outlet.getMetaData.return_value = metadata
         outlet.getState.return_value = _make_outlet_state(on)
+        outlet.setPowerState.return_value = 0
+        outlet.cyclePowerState.return_value = 0
         sensors = MagicMock(spec=_OUTLET_SENSORS_SPEC)
         for name, val in [
             ("voltage", voltage),
