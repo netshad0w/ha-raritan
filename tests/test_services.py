@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
 from homeassistant import config_entries
 from homeassistant.const import ATTR_ENTITY_ID
 
@@ -21,14 +22,14 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
 
-async def _setup(hass: HomeAssistant) -> None:
+async def _setup(hass: HomeAssistant, host: str = "10.0.0.1") -> None:
     result = await hass.config_entries.flow.async_init(
         DOMAIN, context={"source": config_entries.SOURCE_USER}
     )
     await hass.config_entries.flow.async_configure(
         result["flow_id"],
         user_input={
-            CONF_HOST: "10.0.0.1",
+            CONF_HOST: host,
             CONF_USERNAME: "admin",
             CONF_PASSWORD: "secret",
             CONF_VERIFY_TLS: True,
@@ -149,3 +150,42 @@ async def test_reset_energy_counter_service_calls_inlet_resetValue(
     )
     await hass.async_block_till_done()
     assert sensors.activeEnergy.resetValue.call_count >= 1
+
+
+@pytest.mark.parametrize("on", [False, True])
+async def test_services_target_each_outlet_once_per_pdu(
+    hass: HomeAssistant, mock_raritan_with_outlets: MagicMock, on: bool
+) -> None:
+    from unittest.mock import AsyncMock, call
+
+    from homeassistant.helpers import entity_registry as er
+
+    await _setup(hass)
+    metadata = mock_raritan_with_outlets.getMetaData.return_value
+    metadata.nameplate.serialNumber = "SECOND"
+    metadata.macAddress = "02:00:00:00:00:02"
+    await _setup(hass, host="10.0.0.2")
+    first, second = hass.config_entries.async_entries(DOMAIN)
+    for entry in (first, second):
+        entry.runtime_data.coordinator.async_cycle_outlet = AsyncMock()
+        entry.runtime_data.coordinator.async_set_outlet_state = AsyncMock()
+
+    other_switch = er.async_get(hass).async_get_entity_id(
+        "switch", DOMAIN, "SECOND_outlet_2_switch"
+    )
+    targets = ["switch.outlet_2", "button.outlet_2_cycle", other_switch, "switch.outlet_1"]
+    await hass.services.async_call(DOMAIN, "cycle_outlet", {ATTR_ENTITY_ID: targets}, blocking=True)
+    await hass.services.async_call(
+        DOMAIN,
+        "set_outlet_state",
+        {ATTR_ENTITY_ID: targets, "state": on},
+        blocking=True,
+    )
+    coord = first.runtime_data.coordinator
+    assert coord.async_cycle_outlet.await_args_list == [call(idx=2), call(idx=1)]
+    assert coord.async_set_outlet_state.await_args_list == [
+        call(idx=2, on=on),
+        call(idx=1, on=on),
+    ]
+    second.runtime_data.coordinator.async_cycle_outlet.assert_awaited_once_with(idx=2)
+    second.runtime_data.coordinator.async_set_outlet_state.assert_awaited_once_with(idx=2, on=on)

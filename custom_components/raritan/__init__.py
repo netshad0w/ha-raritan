@@ -314,12 +314,13 @@ def _resolve_entity_to_outlet(
 def _iter_outlet_entries(
     hass: HomeAssistant, entity_ids: list[str]
 ) -> Iterator[tuple[RaritanConfigEntry, int]]:
-    """Yield (config_entry, outlet_idx) for each outlet entity_id.
+    """Yield each (config_entry, outlet_idx) pair once per service call.
 
     Shared by the outlet service handlers: resolves each entity to its outlet
     and verifies the owning entry is loaded, raising the same translated
     HomeAssistantError as before on the first failure.
     """
+    seen: set[tuple[str, int]] = set()
     for entity_id in entity_ids:
         resolved = _resolve_entity_to_outlet(hass, entity_id)
         if resolved is None:
@@ -335,7 +336,11 @@ def _iter_outlet_entries(
                 translation_key="entry_not_loaded",
                 translation_placeholders={"entity_id": entity_id},
             )
-        yield entry, outlet_idx
+        # A switch and its cycle button can target the same outlet in one call.
+        key = (entry.entry_id, outlet_idx)
+        if key not in seen:
+            seen.add(key)
+            yield entry, outlet_idx
 
 
 def _async_register_services(hass: HomeAssistant) -> None:
