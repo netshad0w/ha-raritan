@@ -196,7 +196,7 @@ class RaritanOutletStateChangeEvent(_RaritanEventEntity):
     def _emit_diff(self) -> None:
         """Fire a state-change event if the outlet moved since the baseline."""
         outlet = self._current_outlet()
-        if outlet is None:
+        if outlet is None or outlet.on is None:
             return
         if self._previous_on is not None and self._previous_on != outlet.on:
             self._trigger_event(

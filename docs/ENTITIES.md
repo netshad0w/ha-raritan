@@ -15,6 +15,7 @@ Single-inlet PDUs keep the inlet sensors flat on the PDU device. Multi-inlet PDU
 - Per-outlet power-cycle `button`.
 - Each outlet is a sub-device of the PDU, so it can be assigned to its own HA area.
 - Switching and cycle entities are only loaded when the PDU reports `hasSwitchableOutlets`.
+- If an individual outlet state read fails or returns an invalid state, its switch becomes unavailable. Other outlets and valid meter readings remain available.
 
 ## Over-current protectors (OCPs)
 
@@ -37,6 +38,8 @@ Peripherals are hot-plug aware: the coordinator re-scans periodically, so attach
 
 - Threshold/alert events via `AlertedSensorManager` polling, exposed as `event` entities plus a `raritan_alert` bus event (requires the PDU role permission **View Local Event Log**).
 - Outlet state-change events via local diff, exposed as `event` entities plus a `raritan_outlet_state_changed` bus event.
+
+An invalid outlet reading never triggers a change event. On recovery, each outlet is compared with its last valid state. With no previous valid state, the first valid reading sets the baseline without firing an event.
 
 Both bus events carry the PDU `serial` and the config `entry_id`, so automations can target a specific PDU.
 

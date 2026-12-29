@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
+import pytest
 from homeassistant import config_entries
 
 from custom_components.raritan.const import (
@@ -13,6 +14,7 @@ from custom_components.raritan.const import (
     CONF_USERNAME,
     CONF_VERIFY_TLS,
     DOMAIN,
+    EVENT_TYPE_OUTLET_STATE_CHANGED,
     TRANSIENT_FAILURE_GRACE,
 )
 
@@ -113,6 +115,79 @@ async def test_outlet_state_change_fires_after_flip(
     ]
     triggered = [s for s in state_change_states if s.attributes.get("event_type") == "turned_on"]
     assert len(triggered) >= 1
+
+
+@pytest.mark.parametrize("changed", [False, True])
+async def test_outlet_events_compare_only_valid_readings(
+    hass: HomeAssistant, mock_raritan_with_outlets: MagicMock, changed: bool
+) -> None:
+    """An individual read failure must neither report OFF nor erase the last known state."""
+    from raritan.rpc import pdumodel
+
+    await _setup(hass)
+    coord = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    outlet = mock_raritan_with_outlets.getOutlets.return_value[0]
+    events = []
+    hass.bus.async_listen(EVENT_TYPE_OUTLET_STATE_CHANGED, events.append)
+    before = _event_states(hass, "state_change")
+
+    outlet.getState.side_effect = RuntimeError("failed read")
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.outlet_1").state == "unavailable"
+    assert hass.states.get("switch.outlet_2").state == "off"
+    assert _event_states(hass, "state_change") == before
+    assert events == []
+
+    outlet.getState.side_effect = None
+    if changed:
+        outlet.getState.return_value.powerState = pdumodel.Outlet.PowerState.PS_OFF
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.outlet_1").state == ("off" if changed else "on")
+    if changed:
+        assert len(events) == 1
+        assert events[0].data["on_before"] is True
+        assert events[0].data["on_after"] is False
+        event = hass.states.get("event.outlet_1_state_change")
+        assert event.attributes["event_type"] == "turned_off"
+    else:
+        assert events == []
+        assert _event_states(hass, "state_change") == before
+
+
+@pytest.mark.parametrize("restore", [False, True])
+async def test_invalid_first_read_preserves_any_restored_outlet_baseline(
+    hass: HomeAssistant, mock_raritan_with_outlets: MagicMock, restore: bool
+) -> None:
+    """Only a restored event entity can detect a change across a reload."""
+    from raritan.rpc import pdumodel
+
+    state = mock_raritan_with_outlets.getOutlets.return_value[0].getState.return_value
+    state.available = restore
+    await _setup(hass)
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    if restore:
+        state.available = False
+        await hass.config_entries.async_reload(entry.entry_id)
+        await hass.async_block_till_done()
+
+    assert hass.states.get("switch.outlet_1").state == "unavailable"
+    entity_id = "event.outlet_1_state_change"
+    assert hass.states.get(entity_id).state == "unknown"
+    events = []
+    hass.bus.async_listen(EVENT_TYPE_OUTLET_STATE_CHANGED, events.append)
+
+    state.available = True
+    state.powerState = pdumodel.Outlet.PowerState.PS_OFF
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert events == []
+    assert hass.states.get("switch.outlet_1").state == "off"
+    if restore:
+        assert hass.states.get(entity_id).attributes["event_type"] == "turned_off"
+    else:
+        assert hass.states.get(entity_id).state == "unknown"
 
 
 async def test_alert_event_fires_when_alert_appears(

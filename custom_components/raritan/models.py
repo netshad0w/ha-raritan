@@ -59,7 +59,7 @@ class OutletReading:
     """A single tick's reading from one outlet."""
 
     idx: int
-    on: bool
+    on: bool | None  # None when the outlet state is unavailable
     label: str
     voltage: float | None
     current: float | None
