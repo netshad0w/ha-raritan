@@ -44,7 +44,10 @@ The `event` entities hold their last value through a failed poll, so a state tri
 
 ## Services
 
-- `cycle_outlet`: power-cycle a single outlet.
+If you target both an outlet's switch and its cycle button in one call to
+`cycle_outlet` or `set_outlet_state`, the service acts on that outlet once.
+
+- `cycle_outlet`: power-cycle the selected outlets.
 - `set_outlet_state`: turn an outlet on or off (idempotent).
 - `reset_energy_counter`: reset the cumulative energy counter on an inlet or outlet (requires the PDU role permission **Administrator Privileges**; see [permissions](PERMISSIONS.md)).
 
