@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
+import pytest
 from homeassistant import config_entries
 from homeassistant.components.binary_sensor.const import BinarySensorDeviceClass
 
@@ -272,8 +273,9 @@ async def test_env_state_binary_sensor_created_for_contact(
     assert contact_states[0].state == "on"
 
 
-async def test_unavailable_contact_readings_are_unknown(
-    hass: HomeAssistant, mock_raritan: MagicMock
+@pytest.mark.parametrize("known_type", [True, False])
+async def test_unavailable_binary_readings_are_unknown(
+    hass: HomeAssistant, mock_raritan: MagicMock, known_type: bool
 ) -> None:
     from types import SimpleNamespace
 
@@ -283,7 +285,9 @@ async def test_unavailable_contact_readings_are_unknown(
     mock_raritan.getOverCurrentProtectors.return_value = []
     inner = MagicMock(spec=["getTypeSpec", "getState"])
     inner.getTypeSpec.return_value = Sensor.TypeSpec(
-        readingtype=Sensor.DISCRETE_ON_OFF, type=Sensor.CONTACT_CLOSURE, unit=Sensor.NONE
+        readingtype=Sensor.DISCRETE_ON_OFF,
+        type=Sensor.CONTACT_CLOSURE if known_type else Sensor.UNSPECIFIED,
+        unit=Sensor.NONE,
     )
     timestamp = Time(2026, 1, 1)
     inner.getState.return_value = StateSensor.State(timestamp, available=False, value=0)
