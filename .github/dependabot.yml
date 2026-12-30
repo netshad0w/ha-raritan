@@ -23,6 +23,7 @@ updates:
       # the test harness) must track the homeassistant pin in hacs.json, so
       # leave them to a deliberate manual bump rather than per-package PRs.
       - dependency-name: "homeassistant"
+      - dependency-name: "habluetooth"
       - dependency-name: "aiodhcpwatcher"
       - dependency-name: "aiodiscover"
       - dependency-name: "cached-ipaddress"
