@@ -81,11 +81,12 @@ async def test_state_env_added_at_runtime(hass: HomeAssistant, mock_raritan: Mag
     await _setup(hass)
     coord = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
 
+    before = set(hass.states.async_entity_ids("binary_sensor"))
     coord.async_set_updated_data(_payload_with_env(coord.data, [_CONTACT]))
     await hass.async_block_till_done()
 
-    opening = [s for s in hass.states.async_all() if s.attributes.get("device_class") == "opening"]
-    assert len(opening) >= 1
+    (contact,) = set(hass.states.async_entity_ids("binary_sensor")) - before
+    assert hass.states.get(contact).attributes["device_class"] == "problem"
 
 
 async def test_stale_env_device_removed(hass: HomeAssistant, mock_raritan: MagicMock) -> None:

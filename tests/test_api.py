@@ -1457,9 +1457,11 @@ def _make_peripheral_device(
     """Build a peripheral.Device mock.
 
     Per the SDK, peripheral.Device.device is a single sensors.Sensor proxy
-    (never a list). Provide exactly one of `numeric=(readingtype, unit, value)`
-    or `state=(readingtype, unit, state_value_int)`.
+    (never a list). Provide exactly one of `numeric=(sensor_type, unit, value)`
+    or `state=(sensor_type, unit, state_value_int)`.
     """
+    from raritan.rpc.sensors import Sensor
+
     if (numeric is None) == (state is None):
         raise ValueError("Provide exactly one of `numeric` or `state`")
     device = MagicMock()
@@ -1467,14 +1469,18 @@ def _make_peripheral_device(
 
     sensor = MagicMock()
     if numeric is not None:
-        rt, unit, val = numeric
-        sensor.getTypeSpec.return_value = MagicMock(readingtype=rt, unit=unit)
+        kind, unit, val = numeric
+        sensor.getTypeSpec.return_value = Sensor.TypeSpec(
+            readingtype=Sensor.NUMERIC, type=kind, unit=unit
+        )
         sensor.getReading.return_value = MagicMock(value=val, valid=True)
         del sensor.getState  # heuristic uses presence of getReading vs getState
     else:
         assert state is not None
-        rt, unit, val = state
-        sensor.getTypeSpec.return_value = MagicMock(readingtype=rt, unit=unit)
+        kind, unit, val = state
+        sensor.getTypeSpec.return_value = Sensor.TypeSpec(
+            readingtype=Sensor.DISCRETE_ON_OFF, type=kind, unit=unit
+        )
         sensor.getState.return_value = MagicMock(available=True, value=int(val))
         del sensor.getReading
 
@@ -1530,6 +1536,7 @@ def test_first_tick_discovers_env_sensors(api: RaritanAPI, fake_bulk: MagicMock)
     assert len(payload.env) == 2
     assert "DEV001:n0" in ids
     assert "DEV002:s0" in ids
+    assert {r.sensor_type for r in payload.env} == {"TEMPERATURE", "CONTACT"}
 
 
 def test_tick_env_discovery_swallows_errors(api: RaritanAPI, fake_bulk: MagicMock) -> None:
@@ -1673,11 +1680,13 @@ def test_refresh_env_sensors_dedupes_when_serials_collide_after_slug(
 def test_refresh_env_sensors_warns_when_a_peripheral_changes_type(
     api: RaritanAPI, fake_bulk: MagicMock, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A peripheral keeping its id but reporting a new reading type (e.g. a
+    """A peripheral keeping its id but reporting a new sensor type (e.g. a
     serial-less slot reused for a different SmartSensor) leaves its entity frozen
     on the old device class and unit. The rescan can't safely rewrite a live
     entity, so it warns the user to remove and re-add it. The warning must not
     echo the raw id, which can embed the peripheral serial."""
+    from raritan.rpc.sensors import Sensor
+
     device = _make_peripheral_device(serial="", numeric=(8, 7, 21.0))  # TEMPERATURE
     pdu = _pdu_with_peripherals([_make_peripheral_slot(device)])
     with (
@@ -1688,7 +1697,9 @@ def test_refresh_env_sensors_warns_when_a_peripheral_changes_type(
         first = api.refresh_env_sensors()
         assert "slot_0:n0" in first  # serial-less -> slot-derived id
         # The slot now classifies as HUMIDITY, but the id (slot_0:n0) is unchanged.
-        device.device.getTypeSpec.return_value = MagicMock(readingtype=9, unit=7)
+        device.device.getTypeSpec.return_value = Sensor.TypeSpec(
+            readingtype=Sensor.NUMERIC, type=Sensor.HUMIDITY, unit=Sensor.PERCENT
+        )
         with caplog.at_level(logging.WARNING, logger="custom_components.raritan.api"):
             second = api.refresh_env_sensors()
     assert "slot_0:n0" in second

@@ -5,12 +5,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
+import pytest
 from homeassistant import config_entries
 from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
 from homeassistant.const import (
     UnitOfElectricPotential,
     UnitOfEnergy,
 )
+from homeassistant.helpers import entity_registry as er
+from raritan.rpc import Time, peripheral
+from raritan.rpc.sensors import NumericSensor, Sensor
 
 from custom_components.raritan.const import (
     CONF_HOST,
@@ -356,103 +360,65 @@ async def test_ocp_current_sensors_created(hass: HomeAssistant, mock_raritan: Ma
     assert state.attributes["device_class"] == SensorDeviceClass.CURRENT
 
 
-async def test_env_temperature_numeric_sensor_created(hass: HomeAssistant) -> None:
-    """A peripheral TEMPERATURE numeric sensor -> sensor entity with TEMPERATURE class."""
-    from unittest.mock import patch
-
-    from raritan.rpc import pdumodel
-
-    _DUMMY = MagicMock()
-    pdu_spec = pdumodel.Pdu("/x", _DUMMY)
-    pdu = MagicMock(spec=pdu_spec)
-
-    md = MagicMock()
-    nameplate = MagicMock(
-        manufacturer="Raritan",
-        model="X",
-        serialNumber="ENVTEMP1",
-        partNumber="P",
-        macAddress="00:11:22:33:44:55",
-    )
-    md.nameplate = nameplate
-    md.fwRevision = "4.0.10"
-    md.hwRevision = None
-    md.hasSwitchableOutlets = False
-    md.hasMeteredOutlets = False
-    pdu.getMetaData.return_value = md
-    pdu.getInlets.return_value = []
-    pdu.getOutlets.return_value = []
-    pdu.getOverCurrentProtectors.return_value = []
-    pdu.getAlertedSensorManager.return_value = MagicMock(
-        getAlertedSensors=MagicMock(return_value=[])
-    )
-
-    mgr = MagicMock()
-    slot = MagicMock()
-    device = MagicMock()
-    device.deviceID.serial = "DEV-TEMP-1"
-    # peripheral.Device.device is a single sensors.Sensor proxy. Numeric
-    # sensors expose getReading; classification reads getTypeSpec.
-    inner = MagicMock()
-    spec = MagicMock(readingtype=8, unit=7)  # TEMPERATURE °C
-    inner.getTypeSpec.return_value = spec
-    inner.getReading.return_value = MagicMock(value=22.5, valid=True)
-    del inner.getState  # force the heuristic to classify as numeric
-    device.device = inner
-    slot.getDevice.return_value = device
-    mgr.getDeviceSlots.return_value = [slot]
-    pdu.getPeripheralDeviceManager.return_value = mgr
-
-    def _bulk_factory(_agent: object) -> MagicMock:
-        instance = MagicMock()
-        queued: list = []
-
-        def _add_request(method: object, *args: object) -> None:
-            queued.append((method, args))
-
-        def _perform_bulk() -> list:
-            results = []
-            for m, a in queued:
-                try:
-                    results.append(m(*a))
-                except Exception as exc:
-                    results.append(exc)
-            queued.clear()
-            return results
-
-        instance.add_request.side_effect = _add_request
-        instance.perform_bulk.side_effect = _perform_bulk
-        return instance
-
-    with (
-        patch("custom_components.raritan.api.Agent"),
-        patch("custom_components.raritan.api.pdumodel.Pdu", return_value=pdu),
-        patch(
-            "custom_components.raritan.api.BulkRequestHelper",
-            new=MagicMock(side_effect=_bulk_factory),
+@pytest.mark.parametrize(
+    ("kind", "unit", "value", "name", "device_class", "symbol"),
+    [
+        (
+            Sensor.TEMPERATURE,
+            Sensor.DEGREE_CELSIUS,
+            22.5,
+            "Temperature",
+            SensorDeviceClass.TEMPERATURE,
+            "°C",
         ),
-    ):
-        result = await hass.config_entries.flow.async_init(
-            DOMAIN, context={"source": config_entries.SOURCE_USER}
+        (Sensor.HUMIDITY, Sensor.PERCENT, 53.0, "Humidity", SensorDeviceClass.HUMIDITY, "%"),
+    ],
+)
+async def test_env_numeric_sensor(
+    hass: HomeAssistant,
+    mock_raritan: MagicMock,
+    kind: int,
+    unit: int,
+    value: float,
+    name: str,
+    device_class: SensorDeviceClass,
+    symbol: str,
+) -> None:
+    sensor = NumericSensor("/probe", MagicMock())
+    sensor.getTypeSpec = MagicMock(return_value=Sensor.TypeSpec(Sensor.NUMERIC, kind, unit))
+    sensor.getReading = MagicMock(
+        return_value=NumericSensor.Reading(
+            timestamp=Time(2026, 1, 1), available=True, valid=True, value=value
         )
-        await hass.config_entries.flow.async_configure(
-            result["flow_id"],
-            user_input={
-                CONF_HOST: "10.0.0.1",
-                CONF_USERNAME: "admin",
-                CONF_PASSWORD: "secret",
-                CONF_VERIFY_TLS: True,
-            },
-        )
-        await hass.async_block_till_done()
+    )
+    slot = MagicMock()
+    slot.getDevice.return_value = peripheral.Device(
+        deviceID=peripheral.DeviceID(serial="PROBE1"), device=sensor
+    )
+    mock_raritan.getPeripheralDeviceManager.return_value.getDeviceSlots.return_value = [slot]
 
-    states = hass.states.async_all("sensor")
-    temp_states = [
-        s for s in states if s.attributes.get("device_class") == SensorDeviceClass.TEMPERATURE
-    ]
-    assert len(temp_states) == 1
-    assert float(temp_states[0].state) == 22.5
-    assert temp_states[0].attributes["unit_of_measurement"] == "°C"
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        user_input={
+            CONF_HOST: "10.0.0.1",
+            CONF_USERNAME: "admin",
+            CONF_PASSWORD: "secret",
+            CONF_VERIFY_TLS: True,
+        },
+    )
+    await hass.async_block_till_done()
+
+    entity_id = er.async_get(hass).async_get_entity_id(
+        "sensor", DOMAIN, "TEST00000001_env_PROBE1_n0_value"
+    )
+    state = hass.states.get(entity_id)
+    assert state.attributes["friendly_name"] == f"PROBE1 {name}"
+    assert state.attributes["device_class"] == device_class
+    assert state.attributes["unit_of_measurement"] == symbol
+    assert float(state.state) == value
 
 
 async def test_outlet_active_energy_sensor_total_increasing(
