@@ -217,7 +217,9 @@ class RaritanAPI:
         if self._outlet_count is None:
             self._outlet_count = len(outlets)
         elif len(outlets) != self._outlet_count:
-            raise RaritanConnectionError("Outlet count changed. Reload the integration.")
+            raise RaritanConnectionError(
+                "Outlet count changed. Verify the outlet list on the PDU before retrying."
+            )
 
     def _ensure_outlets_proxy(self) -> None:
         """Lazily populate ``self._outlets`` (proxy list only).
