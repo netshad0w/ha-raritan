@@ -46,14 +46,18 @@ _ENV_STATE_DEVICE_CLASS: dict[str, BinarySensorDeviceClass | None] = {
 def _is_state_env(reading: EnvSensorReading) -> bool:
     """Whether an env reading should become a binary_sensor (a state peripheral).
 
-    A numeric reading (has a value, no state) is not. A mapped state type
-    qualifies, as does any peripheral that actually reports a state. A
-    fully-unclassified reading (no value and no state, e.g. a failed TypeSpec
-    bulk) is dropped rather than turned into a permanently-unavailable ghost.
+    Skip numeric readings. A binary TypeSpec or a known state sensor type
+    lets us create the entity even if the first state is unavailable.
+    For other types, wait for a state so a failed TypeSpec request doesn't
+    leave a permanently unavailable entity.
     """
     if reading.state is None and reading.value is not None:
         return False
-    return reading.sensor_type in _ENV_STATE_DEVICE_CLASS or reading.state is not None
+    return (
+        reading.is_binary
+        or reading.sensor_type in _ENV_STATE_DEVICE_CLASS
+        or reading.state is not None
+    )
 
 
 async def async_setup_entry(

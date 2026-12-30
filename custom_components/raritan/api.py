@@ -7,6 +7,7 @@ import ssl
 import time
 from typing import Any, NamedTuple
 
+import raritan.rpc.sensors as rpc_sensors
 from raritan.rpc import (
     Agent,
     BulkRequestHelper,
@@ -39,6 +40,7 @@ class _EnvSensor(NamedTuple):
     unit: str | None
     is_state: bool
     label: str
+    reading_type: int | None = None
 
 
 # Inlet.Sensors attribute names that we expose as InletReading fields.
@@ -522,8 +524,11 @@ class RaritanAPI:
         for (base_id, label, sensor_proxy, is_state), spec in zip(pending, specs, strict=True):
             stype, unit = self._classify_spec(spec)
             if is_state:
+                reading_type = getattr(spec, "readingtype", None)
                 env_sensors.append(
-                    _EnvSensor(f"{base_id}:s0", sensor_proxy, stype, None, True, label)
+                    _EnvSensor(
+                        f"{base_id}:s0", sensor_proxy, stype, None, True, label, reading_type
+                    )
                 )
             else:
                 env_sensors.append(
@@ -911,7 +916,16 @@ class RaritanAPI:
                     raw = results[cursor]
                     cursor += 1
                     if env_sensor.is_state:
-                        env_state = _state_or_false(raw) if not isinstance(raw, Exception) else None
+                        state_value = getattr(raw, "value", None)
+                        if (
+                            getattr(raw, "available", False) is True
+                            and type(state_value) is int
+                            and (
+                                state_value in (0, 1)
+                                or env_sensor.reading_type == rpc_sensors.Sensor.DISCRETE_MULTI
+                            )
+                        ):
+                            env_state = bool(state_value)
                     else:
                         env_value = _value_or_none(raw)
                 env.append(
@@ -922,6 +936,7 @@ class RaritanAPI:
                         value=env_value,
                         state=env_state,
                         unit=env_sensor.unit,
+                        is_binary=env_sensor.reading_type == rpc_sensors.Sensor.DISCRETE_ON_OFF,
                     )
                 )
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
+import pytest
 from homeassistant import config_entries
 from homeassistant.components.binary_sensor.const import BinarySensorDeviceClass
 
@@ -270,6 +271,61 @@ async def test_env_state_binary_sensor_created_for_contact(
     ]
     assert len(contact_states) == 1
     assert contact_states[0].state == "on"
+
+
+@pytest.mark.parametrize("known_type", [True, False])
+async def test_unavailable_binary_readings_are_unknown(
+    hass: HomeAssistant, mock_raritan: MagicMock, known_type: bool
+) -> None:
+    from types import SimpleNamespace
+
+    from raritan.rpc import Time
+    from raritan.rpc.sensors import Sensor, StateSensor
+
+    mock_raritan.getOverCurrentProtectors.return_value = []
+    inner = MagicMock(spec=["getTypeSpec", "getState"])
+    inner.getTypeSpec.return_value = Sensor.TypeSpec(
+        readingtype=Sensor.DISCRETE_ON_OFF,
+        type=Sensor.CONTACT_CLOSURE if known_type else Sensor.UNSPECIFIED,
+        unit=Sensor.NONE,
+    )
+    timestamp = Time(2026, 1, 1)
+    inner.getState.return_value = StateSensor.State(timestamp, available=False, value=0)
+    slot = MagicMock()
+    slot.getDevice.return_value.deviceID.serial = "CONTACT-1"
+    slot.getDevice.return_value.device = inner
+    mock_raritan.getPeripheralDeviceManager.return_value.getDeviceSlots.return_value = [slot]
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        user_input={
+            CONF_HOST: "10.0.0.1",
+            CONF_USERNAME: "admin",
+            CONF_PASSWORD: "secret",
+            CONF_VERIFY_TLS: True,
+        },
+    )
+    await hass.async_block_till_done()
+    (contact,) = hass.states.async_all("binary_sensor")
+    assert contact.state == "unknown"
+
+    coordinator = hass.config_entries.async_entries(DOMAIN)[0].runtime_data.coordinator
+    for reading, expected in (
+        (StateSensor.State(timestamp, available=True, value=1), "on"),
+        (StateSensor.State(timestamp, available=False, value=0), "unknown"),
+        (SimpleNamespace(available=True), "unknown"),
+        (SimpleNamespace(available=True, value=True), "unknown"),
+        (SimpleNamespace(available=True, value="0"), "unknown"),
+        (StateSensor.State(timestamp, available=True, value=2), "unknown"),
+        (StateSensor.State(timestamp, available=True, value=0), "off"),
+    ):
+        inner.getState.return_value = reading
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        assert hass.states.get(contact.entity_id).state == expected
 
 
 def test_is_state_env_classification() -> None:

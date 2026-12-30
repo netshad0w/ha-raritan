@@ -1898,6 +1898,27 @@ def test_fetch_telemetry_reads_env_sensors(api: RaritanAPI, fake_bulk: MagicMock
     assert contacts[0].value is None
 
 
+@pytest.mark.parametrize("multi", [False, True])
+def test_state_above_one_requires_multistate_spec(
+    api: RaritanAPI, mock_raritan: MagicMock, multi: bool
+) -> None:
+    from raritan.rpc.sensors import Sensor
+
+    device = _make_peripheral_device("probe", state=(Sensor.SELECTION, Sensor.NONE, False))
+    sensor = device.device
+    if multi:
+        sensor.getTypeSpec.return_value = Sensor.TypeSpec(
+            readingtype=Sensor.DISCRETE_MULTI, type=Sensor.SELECTION, unit=Sensor.NONE
+        )
+    else:
+        sensor.getTypeSpec.side_effect = RuntimeError("unavailable")
+    sensor.getState.return_value.value = 2
+    manager = mock_raritan.getPeripheralDeviceManager.return_value
+    manager.getDeviceSlots.return_value = [_make_peripheral_slot(device)]
+    (reading,) = api.fetch_telemetry(api.probe()).env
+    assert reading.state is (True if multi else None)
+
+
 def test_tick_env_discovery_handles_http_exception(api: RaritanAPI, fake_bulk: MagicMock) -> None:
     """HttpException from getPeripheralDeviceManager on a tick -> env empty."""
     from raritan.rpc import HttpException
