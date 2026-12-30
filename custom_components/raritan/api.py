@@ -7,6 +7,7 @@ import ssl
 import time
 from typing import Any, NamedTuple
 
+import raritan.rpc.sensors as rpc_sensors
 from raritan.rpc import (
     Agent,
     BulkRequestHelper,
@@ -71,20 +72,20 @@ _OCP_NUMERIC_SENSOR_NAMES: tuple[str, ...] = (
 # Mapping of sensors.Sensor type constants to our short string types.
 # Only the env-sensor types we care about; anything else falls back to "UNKNOWN".
 _SENSOR_TYPE_NAMES: dict[int, str] = {
-    8: "TEMPERATURE",
-    9: "HUMIDITY",
-    10: "AIR_FLOW",
-    11: "AIR_PRESSURE",
-    12: "CONTACT",  # CONTACT_CLOSURE
-    13: "ON_OFF",  # ON_OFF_SENSOR
-    14: "TRIP",  # TRIP_SENSOR
-    16: "WATER_LEAK",
-    17: "SMOKE",
-    36: "MOTION",
-    38: "TAMPER",
-    39: "DRY_CONTACT",
-    40: "POWERED_DRY_CONTACT",
-    50: "DEW_POINT",
+    rpc_sensors.Sensor.TEMPERATURE: "TEMPERATURE",
+    rpc_sensors.Sensor.HUMIDITY: "HUMIDITY",
+    rpc_sensors.Sensor.AIR_FLOW: "AIR_FLOW",
+    rpc_sensors.Sensor.AIR_PRESSURE: "AIR_PRESSURE",
+    rpc_sensors.Sensor.CONTACT_CLOSURE: "CONTACT",
+    rpc_sensors.Sensor.ON_OFF_SENSOR: "ON_OFF",
+    rpc_sensors.Sensor.TRIP_SENSOR: "TRIP",
+    rpc_sensors.Sensor.WATER_LEAK: "WATER_LEAK",
+    rpc_sensors.Sensor.SMOKE_DETECTOR: "SMOKE",
+    rpc_sensors.Sensor.MOTION: "MOTION",
+    rpc_sensors.Sensor.TAMPER: "TAMPER",
+    rpc_sensors.Sensor.DRY_CONTACT: "DRY_CONTACT",
+    rpc_sensors.Sensor.POWERED_DRY_CONTACT: "POWERED_DRY_CONTACT",
+    rpc_sensors.Sensor.DEW_POINT: "DEW_POINT",
 }
 
 # Mapping of sensors.Unit integer enum values to display unit strings.
