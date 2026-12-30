@@ -25,6 +25,55 @@ def api() -> RaritanAPI:
     )
 
 
+def test_null_outlet_blocks_energy_reset(api: RaritanAPI) -> None:
+    """The SDK accepts a null interface reference in getOutlets()."""
+    from custom_components.raritan.api import RaritanConnectionError
+
+    with patch("http.client.HTTPSConnection") as connection:
+        response = connection.return_value.getresponse.return_value
+        response.code = 200
+        response.read.return_value = b'{"jsonrpc":"2.0","result":{"_ret_":[null]}}'
+        with pytest.raises(RaritanConnectionError):
+            api.reset_outlet_energy(idx=1)
+        connection.return_value.request.assert_called_once()
+
+
+@pytest.mark.parametrize("outlets", [None, [None, None], [MagicMock(), None], []])
+def test_invalid_outlet_list_blocks_poll_and_writes(
+    api: RaritanAPI, mock_raritan_with_outlets: MagicMock, outlets: list[Any] | None
+) -> None:
+    from custom_components.raritan.api import RaritanConnectionError
+
+    cap = api.probe()
+    mock_raritan_with_outlets.getOutlets.return_value = outlets
+    with pytest.raises(RaritanConnectionError):
+        api.probe()
+    with pytest.raises(RaritanConnectionError):
+        api.fetch_telemetry(cap)
+    with pytest.raises(RaritanConnectionError):
+        api.set_outlet_state(idx=1, on=True)
+
+
+def test_shorter_outlet_list_cannot_shift_a_command(
+    api: RaritanAPI, mock_raritan_with_outlets: MagicMock
+) -> None:
+    from custom_components.raritan.api import RaritanConnectionError
+
+    cap = api.probe()
+    first, second = mock_raritan_with_outlets.getOutlets.return_value
+    mock_raritan_with_outlets.getOutlets.return_value = [second]
+
+    with pytest.raises(RaritanConnectionError):
+        api.cycle_outlet(idx=1)
+    with pytest.raises(RaritanConnectionError):
+        api.fetch_telemetry(cap)
+
+    mock_raritan_with_outlets.getOutlets.return_value = [first, second]
+    api.cycle_outlet(idx=1)
+    first.cyclePowerState.assert_called_once_with()
+    second.cyclePowerState.assert_not_called()
+
+
 def test_probe_returns_capability_matrix(api: RaritanAPI, mock_raritan: MagicMock) -> None:
     cap = api.probe()
     assert isinstance(cap, CapabilityMatrix)
